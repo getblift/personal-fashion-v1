@@ -4,6 +4,7 @@ import {
   bodyText, categoryFromTitle, decideUserText, outfitPrompt, parseAdvice, parseDecisions, parseOutfitCheck, planOutfit,
   type Decision,
 } from '../src/outfit.js';
+import { Trace, type Analytics, type AnalyticsEvent } from '@stylist/telemetry';
 import { fingerprint, runTryOn, trimCandidates, type PipelineDeps } from '../src/pipeline.js';
 
 // Distinct fake JPEGs so we can tell which photo was sent where.
@@ -221,20 +222,67 @@ describe('try-on pipeline, debugging and slot rules', () => {
     expect(out.notes.join(' ')).toContain('3 tops; the last one is what you');
   });
 
-  it('logs the photos used, the decision request and answer, every render prompt and every check', async () => {
+  it('logs which photos were used and how long each step took, but never prompts, answers or the body description', async () => {
     const gen = generator();
     const llm = reasoner({ person: PERSON_CARD, styling: 'open', products: [
       { product: 1, best_photo: 2, category: 'top', worn_by_model: false, description: 'white tee', verdict: '' }] });
     const logs: { msg: string; o: Record<string, unknown> }[] = [];
     const log = { info: (o: object, msg: string) => logs.push({ msg, o: o as Record<string, unknown> }), warn: (o: object, msg: string) => logs.push({ msg, o: o as Record<string, unknown> }) };
-    await runTryOn(deps({ generator: gen.g, reasoner: llm.r, log }), PERSON, [{ images: [img(2)], title: 'Tee' }], { note: 'office' });
+    const out = await runTryOn(deps({ generator: gen.g, reasoner: llm.r, log }), PERSON, [{ images: [img(2)], title: 'Tee' }], { note: 'office' });
     const by = (m: string) => logs.find((l) => l.msg === m)!.o;
     expect(by('try-on decide request')).toMatchObject({ person: fingerprint(PERSON), items: [{ item: 1, title: 'Tee', photos: [fingerprint(img(2))] }] });
-    expect(by('try-on decide request').userText).toContain('Occasion and note: "office"');
-    expect(String(by('try-on decided').answer)).toContain('white tee');
-    expect(by('try-on render')).toMatchObject({ step: 'oneshot', prompt: gen.calls[0]!.prompt, references: [fingerprint(PERSON), fingerprint(img(2))] });
-    expect(by('try-on check')).toHaveProperty('answer');
+    expect(by('try-on render')).toMatchObject({ step: 'oneshot', promptChars: gen.calls[0]!.prompt.length, references: [fingerprint(PERSON), fingerprint(img(2))] });
+    expect(by('try-on check')).toMatchObject({ passed: true });
+    const all = JSON.stringify(logs);
+    for (const secret of ['tattoo', 'white tee', 'Occasion and note', gen.calls[0]!.prompt.slice(0, 40)]) expect(all).not.toContain(secret);
+    expect(out).toMatchObject({ decidedBy: 'model', decideModel: 'fake' });
+    expect(out.timings.decideMs + out.timings.renderMs + out.timings.checkMs).toBeGreaterThanOrEqual(0);
     expect(fingerprint(PERSON)).toMatch(/^[0-9a-f]{12}$/);
+  });
+
+  it('traces every step: decision prompt and answer, plan, render prompt with reference paths, check', async () => {
+    const gen = generator();
+    const llm = reasoner({ person: PERSON_CARD, styling: 'open', products: [
+      { product: 1, best_photo: 3, category: 'top', worn_by_model: false, description: 'white tee', verdict: 'suits you' }] },
+    [{ same_person: true, body_kept: false, missing_items: [], reason: 'taller' }, OK_ONESHOT]);
+    const events: AnalyticsEvent[] = [];
+    const analytics: Analytics = { enabled: true, capture: (e) => { events.push(e); }, flush: async () => undefined };
+    const trace = new Trace(analytics, 'u_test', 'try-on');
+    const saved: string[] = [];
+    const media = (name: string) => { saved.push(name); return `traces/${trace.id}/${name}`; };
+    await runTryOn(deps({ generator: gen.g, reasoner: llm.r, trace, media }), PERSON, [{ images: [img(2), img(3)], title: 'Tee' }], { note: 'office' });
+    const summary = trace.end({ input: {}, output: {} });
+
+    expect(saved).toEqual(['person.jpg', 'item-1-photo-1.jpg', 'item-1-photo-2.jpg', 'render-1.jpg', 'render-2.jpg']);
+    expect(summary.entries.map((e) => e.name)).toEqual(['decide', 'plan', 'render', 'check', 'render', 'check']);
+    const [decide, plan, render, check] = summary.entries;
+    expect(decide).toMatchObject({ kind: 'generation', model: 'fake', images: [`traces/${trace.id}/person.jpg`, `traces/${trace.id}/item-1-photo-1.jpg`, `traces/${trace.id}/item-1-photo-2.jpg`] });
+    expect(decide!.kind === 'generation' && decide!.user).toContain('Occasion and note: "office"');
+    expect(decide!.kind === 'generation' && decide!.output).toContain('white tee');
+    expect(plan!.kind === 'span' && plan!.input).toEqual([{ item: 1, category: 'top', photo: `traces/${trace.id}/item-1-photo-2.jpg`, source: 'model', description: 'white tee' }]);
+    expect(render).toMatchObject({ kind: 'span', costUsd: 0.06, output: { image: `traces/${trace.id}/render-1.jpg` } });
+    expect(render!.kind === 'span' && render!.input).toMatchObject({ prompt: gen.calls[0]!.prompt, seed: gen.calls[0]!.seed, references: [`traces/${trace.id}/person.jpg`, `traces/${trace.id}/item-1-photo-2.jpg`] });
+    expect(check).toMatchObject({ kind: 'generation', extra: { passed: false } });
+
+    // PostHog gets the same steps as $ai_* events under one trace ID, and no image data.
+    expect(events.map((e) => e.event)).toEqual(['$ai_generation', '$ai_span', '$ai_span', '$ai_generation', '$ai_span', '$ai_generation', '$ai_trace']);
+    expect(new Set(events.map((e) => e.properties!.$ai_trace_id))).toEqual(new Set([trace.id]));
+    expect(events[0]!.properties).toMatchObject({ $ai_model: 'fake', $ai_provider: 'fake', $ai_is_error: false });
+    expect(JSON.stringify(events)).not.toContain(PERSON.toString('base64'));
+  });
+
+  it('traces a failed decision call as an error and still renders with the title rules', async () => {
+    const events: AnalyticsEvent[] = [];
+    const analytics: Analytics = { enabled: true, capture: (e) => { events.push(e); }, flush: async () => undefined };
+    const trace = new Trace(analytics, 'u_test', 'try-on');
+    const broken: Reasoner = { provider: 'fake', async reason() { throw new Error('rate limited'); } };
+    const out = await runTryOn(deps({ generator: generator().g, reasoner: broken, check: false, trace }), PERSON, [{ images: [img(2)], title: 'Blue jeans' }], { note: '' }, );
+    expect(out).toMatchObject({ decidedBy: 'rules', decideModel: null });
+    const decides = events.filter((e) => e.properties!.$ai_span_name === 'decide');
+    expect(decides.length).toBeGreaterThan(0);
+    expect(decides[0]!.properties).toMatchObject({ $ai_is_error: true });
+    expect(String(decides[0]!.properties!.$ai_error)).toContain('rate limited');
+    expect(events.find((e) => e.properties!.$ai_span_name === 'plan')!.properties).toMatchObject({ decided_by: 'rules' });
   });
 });
 

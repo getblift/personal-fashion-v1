@@ -20,5 +20,15 @@ fetch() { # <azure secret name> <local file>
   echo "wrote $DIR/$2 (${#value} characters)"
 }
 
+# Optional: present only after PostHog is set up. Missing is fine.
+fetch_optional() {
+  local value
+  value=$(az containerapp secret show -g "$RG" -n "$APP" --secret-name "$1" --query value -o tsv 2>/dev/null || true)
+  if [ -z "$value" ] || [ "$value" = "unset" ]; then echo "skipped $2 ($1 not set on $APP)"; return; fi
+  printf '%s' "$value" > "$DIR/$2"
+  echo "wrote $DIR/$2 (${#value} characters)"
+}
+
 fetch llm-api-key openrouter
 fetch try-access-code try-code
+fetch_optional posthog-api-key posthog

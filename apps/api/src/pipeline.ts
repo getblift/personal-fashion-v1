@@ -7,6 +7,7 @@
 // The vision model is optional: when it is missing or busy, title rules decide and checks are skipped.
 import { createHash } from 'node:crypto';
 import { checkModels, classifyModels, type ImageGenerator, type ImageInput, type Reasoner } from '@stylist/model-gateway';
+import type { Trace } from '@stylist/telemetry';
 import {
   CHECK_SCHEMA, CHECK_SYSTEM, DECIDE_SCHEMA, DECIDE_SYSTEM, decideUserText, OUTFIT_CHECK_SCHEMA, OUTFIT_CHECK_SYSTEM,
   outfitPrompt, parseAdvice, parseCheck, parseDecisions, parseOutfitCheck, passPrompt, planOutfit, ruleDecision,
@@ -25,7 +26,14 @@ export interface PipelineDeps {
   mode?: TryOnMode;
   env?: Record<string, string | undefined>;
   log?: { info(o: object, m: string): void; warn(o: object, m: string): void };
+  /** Records each model call (prompt, answer, latency, cost) for analytics. Optional. */
+  trace?: Trace;
+  /** Saves an image next to the trace and returns where it went; the trace stores that path. */
+  media?: (name: string, image: Buffer) => string;
 }
+
+/** Time spent in each step, for spotting the slow one. */
+export interface StepTimings { decideMs: number; renderMs: number; checkMs: number }
 
 export interface TryOnContext {
   /** Occasion and the shopper's own note. */
@@ -54,6 +62,11 @@ export interface TryOnOutcome {
   /** Stylist output from the decision step: per-item verdicts and how to wear the outfit. */
   advice: { item: number; verdict: string }[];
   styling: string;
+  timings: StepTimings;
+  /** 'model' when the vision model decided, 'rules' when every model failed. */
+  decidedBy: Decision['source'];
+  /** Model that answered the decision call, when one did. */
+  decideModel: string | null;
 }
 
 /** The decision call sees at most this many photos in total, including the shopper's. */
@@ -95,6 +108,15 @@ export async function runTryOn(deps: PipelineDeps, person: Buffer, garmentsIn: G
   const garments = trimCandidates(garmentsIn);
   const profile = ctx.profile ?? null;
   const cost = { usd: 0 };
+  const timings: StepTimings = { decideMs: 0, renderMs: 0, checkMs: 0 };
+  const trace = deps.trace;
+  // Every image gets a path once; references point to the same paths.
+  const paths = new Map<Buffer, string>();
+  const save = (name: string, b: Buffer) => { if (!paths.has(b)) paths.set(b, deps.media?.(name, b) ?? name); return paths.get(b)!; };
+  const pathOf = (b: Buffer) => paths.get(b) ?? '(not saved)';
+  save('person.jpg', person);
+  garments.forEach((g, i) => g.images.forEach((b, j) => save(`item-${i + 1}-photo-${j + 1}.jpg`, b)));
+  let decideModel: string | null = null;
 
   // 1. Decide.
   let decisions = garments.map(ruleDecision);
@@ -106,36 +128,54 @@ export async function runTryOn(deps: PipelineDeps, person: Buffer, garmentsIn: G
     const m = classifyModels(env);
     const all = [m.model, ...m.fallbackModels];
     const userText = decideUserText(garments, { note: ctx.note, profile });
+    // Prompts and answers go to the trace, not the logs: they describe the shopper's body.
     deps.log?.info({
       person: fingerprint(person),
       items: garments.map((g, i) => ({ item: i + 1, title: g.title?.slice(0, 120) ?? null, photos: g.images.map(fingerprint) })),
-      userText,
     }, 'try-on decide request');
+    const images = [person, ...garments.flatMap((g) => g.images)];
+    const maxTokens = Math.min(10_000, 3000 + 1000 * garments.length);
     for (const list of [all, all.slice(1)]) {
       if (list.length === 0) break;
+      const t0 = Date.now();
+      const attempt = list === all ? 1 : 2;
       try {
         const r = await deps.reasoner.reason({
           model: list[0]!, fallbackModels: list.slice(1), reasoningEffort: 'low', temperature: 0,
           system: DECIDE_SYSTEM, user: userText,
-          images: [person, ...garments.flatMap((g) => g.images)].map(asInput),
-          jsonSchema: DECIDE_SCHEMA, maxOutputTokens: Math.min(10_000, 3000 + 1000 * garments.length),
+          images: images.map(asInput),
+          jsonSchema: DECIDE_SCHEMA, maxOutputTokens: maxTokens,
         }, AbortSignal.timeout(80_000));
+        timings.decideMs += Date.now() - t0;
         decisions = parseDecisions(r.json, garments);
         advice = parseAdvice(r.json, garments.length);
         cost.usd += r.usage.costUsd ?? 0;
+        decideModel = r.model;
+        trace?.generation({
+          name: 'decide', model: r.model, provider: deps.reasoner.provider, system: DECIDE_SYSTEM, user: userText,
+          images: images.map(pathOf), output: r.text, inputTokens: r.usage.inputTokens, outputTokens: r.usage.outputTokens,
+          latencyMs: Date.now() - t0, costUsd: r.usage.costUsd, temperature: 0, maxTokens,
+          extra: { attempt, requested_model: list[0], fell_back: r.model !== list[0] },
+        });
         deps.log?.info({
-          model: r.model, latencyMs: r.latencyMs, body: advice.body,
+          model: r.model, latencyMs: r.latencyMs, traceId: trace?.id,
           decisions: decisions.map((d) => [d.category, d.image, d.wornByModel]),
-          answer: r.text.slice(0, 4000),
         }, 'try-on decided');
         break;
       } catch (err) {
+        timings.decideMs += Date.now() - t0;
+        trace?.generation({
+          name: 'decide', model: list[0]!, provider: deps.reasoner.provider, system: DECIDE_SYSTEM, user: userText,
+          images: images.map(pathOf), output: '', latencyMs: Date.now() - t0, temperature: 0, maxTokens,
+          error: String(err).slice(0, 500), extra: { attempt, requested_model: list[0] },
+        });
         deps.log?.warn({ model: list[0], err: String(err).slice(0, 200) }, 'decision model failed');
       }
     }
     if (decisions.every((d) => d.source === 'rules')) deps.log?.warn({}, 'decision model unavailable; using title rules');
   }
 
+  const decidedBy: Decision['source'] = decisions.some((d) => d.source === 'model') ? 'model' : 'rules';
   const planned = planOutfit(decisions);
   const notes = planned.notes;
   // One image can show only one top, one pair of trousers and so on. Asking for three tops at once
@@ -146,15 +186,34 @@ export async function runTryOn(deps: PipelineDeps, person: Buffer, garmentsIn: G
   const chosen = passes.map((p) => garments[p.index]!.images[p.decision.image]!);
   const seed = seedFor([person, ...chosen]);
   const checking = deps.check && deps.reasoner !== null;
+  trace?.span({
+    name: 'plan', latencyMs: 0,
+    input: decisions.map((d, i) => ({ item: i + 1, category: d.category, photo: pathOf(garments[i]!.images[d.image]!), source: d.source, description: d.description })),
+    output: { render: passes.map((p) => p.index + 1), notes },
+    extra: { decided_by: decidedBy },
+  });
 
+  let renderCount = 0;
   const render = async (prompt: string, refs: Buffer[], s: number, label: string) => {
-    deps.log?.info({ step: label, seed: s, references: refs.map(fingerprint), prompt }, 'try-on render');
-    const r = await deps.generator.generate({
-      model: 'FLUX.2-pro', prompt, width: 768, height: 1024, seed: s, references: refs.map((b) => b.toString('base64')),
-    });
-    cost.usd += r.estimatedCostUsd;
-    return r.image;
+    deps.log?.info({ step: label, seed: s, references: refs.map(fingerprint), promptChars: prompt.length, traceId: trace?.id }, 'try-on render');
+    const t0 = Date.now();
+    const input = { model: 'FLUX.2-pro', prompt, width: 768, height: 1024, seed: s, references: refs.map(pathOf) };
+    try {
+      const r = await deps.generator.generate({
+        model: 'FLUX.2-pro', prompt, width: 768, height: 1024, seed: s, references: refs.map((b) => b.toString('base64')),
+      });
+      timings.renderMs += Date.now() - t0;
+      cost.usd += r.estimatedCostUsd;
+      const out = save(`render-${++renderCount}.jpg`, r.image);
+      trace?.span({ name: 'render', input, output: { image: out }, latencyMs: Date.now() - t0, costUsd: r.estimatedCostUsd, extra: { step: label, provider: deps.generator.provider } });
+      return r.image;
+    } catch (err) {
+      timings.renderMs += Date.now() - t0;
+      trace?.span({ name: 'render', input, output: null, latencyMs: Date.now() - t0, error: String(err).slice(0, 500), extra: { step: label, provider: deps.generator.provider } });
+      throw err;
+    }
   };
+  const tracing = { trace, pathOf, timings };
 
   let image: Buffer;
   let renders = 0;
@@ -167,14 +226,14 @@ export async function runTryOn(deps: PipelineDeps, person: Buffer, garmentsIn: G
       body: advice.body, profile, styling: advice.styling, note: ctx.note, ...(retryReason ? { retryReason } : {}),
     });
     image = await render(promptFor(), [person, ...chosen], seed, 'oneshot'); renders++;
-    let result = checking ? await checkOutfit(deps, env, person, image, chosen, cost) : null;
+    let result = checking ? await checkOutfit(deps, env, person, image, chosen, cost, tracing) : null;
     let retried = false;
     for (let attempt = 1; result && !result.ok && attempt <= deps.maxRetries; attempt++) {
       retried = true;
       const reason = result.reason || describeFailure(result);
       deps.log?.info({ attempt, reason, missing: result.missing }, 'try-on rejected; regenerating');
       image = await render(promptFor(reason), [person, ...chosen], seed + attempt, `oneshot retry ${attempt}`); renders++;
-      result = await checkOutfit(deps, env, person, image, chosen, cost);
+      result = await checkOutfit(deps, env, person, image, chosen, cost, tracing);
     }
     if (result && !result.ok) notes.push(`The picture may not match exactly: ${result.reason || describeFailure(result)}.`);
     passes.forEach((p, i) => reports.push({
@@ -196,13 +255,13 @@ export async function runTryOn(deps: PipelineDeps, person: Buffer, garmentsIn: G
       let check: PassReport['check'] = 'skipped';
       let retried = false;
       if (checking) {
-        let result = await checkPass(deps, env, person, step, garment, cost);
+        let result = await checkPass(deps, env, person, step, garment, cost, tracing);
         if (result && !result.ok && retriesLeft > 0) {
           retriesLeft--; retried = true;
           deps.log?.info({ pass: i + 1, reason: result.reason }, 'try-on pass rejected; retrying');
           step = await render(promptFor(result.reason || (result.samePerson ? 'the item was not applied correctly' : 'the face changed')), refs, seed + i * 101 + 1, `item ${p.index + 1} retry`);
           renders++;
-          result = await checkPass(deps, env, person, step, garment, cost);
+          result = await checkPass(deps, env, person, step, garment, cost, tracing);
         }
         check = result === null ? 'skipped' : result.ok ? 'passed' : 'failed';
         if (result && !result.ok) notes.push(`Item ${p.index + 1} (${p.decision.category}) may not match exactly: ${result.reason || 'check failed'}.`);
@@ -219,6 +278,7 @@ export async function runTryOn(deps: PipelineDeps, person: Buffer, garmentsIn: G
     latencyMs: Date.now() - started,
     advice: advice.verdicts.map((verdict, i) => ({ item: i + 1, verdict })).filter((a) => a.verdict),
     styling: advice.styling,
+    timings, decidedBy, decideModel,
   };
 }
 
@@ -238,42 +298,54 @@ function describeFailure(r: OutfitCheck): string {
   ].filter(Boolean).join('; ');
 }
 
-async function checkOutfit(
-  deps: PipelineDeps, env: Record<string, string | undefined>, original: Buffer, result: Buffer, items: Buffer[], cost: { usd: number },
-): Promise<OutfitCheck | null> {
+interface Tracing { trace: Trace | undefined; pathOf: (b: Buffer) => string; timings: StepTimings }
+
+/** One vision check, recorded in the trace whether it answers or fails. */
+async function tracedCheck<T>(
+  deps: PipelineDeps, env: Record<string, string | undefined>, t: Tracing, cost: { usd: number },
+  req: { system: string; user: string; images: Buffer[]; schema: { name: string; schema: Record<string, unknown> }; maxTokens: number },
+  parse: (json: unknown) => T | null, result: Buffer, failMessage: string,
+): Promise<T | null> {
   const m = checkModels(env);
+  const t0 = Date.now();
+  const base = { name: 'check', provider: deps.reasoner!.provider, system: req.system, user: req.user, images: req.images.map(t.pathOf), temperature: 0, maxTokens: req.maxTokens };
   try {
     const r = await deps.reasoner!.reason({
       model: m.model, fallbackModels: m.fallbackModels, reasoningEffort: 'low', temperature: 0,
-      system: OUTFIT_CHECK_SYSTEM, user: `Check this try-on. There are ${items.length} items.`,
-      images: [original, result, ...items].map(asInput),
-      jsonSchema: OUTFIT_CHECK_SCHEMA, maxOutputTokens: 2000,
+      system: req.system, user: req.user, images: req.images.map(asInput),
+      jsonSchema: req.schema, maxOutputTokens: req.maxTokens,
     }, AbortSignal.timeout(45_000));
+    t.timings.checkMs += Date.now() - t0;
     cost.usd += r.usage.costUsd ?? 0;
-    deps.log?.info({ model: r.model, latencyMs: r.latencyMs, result: fingerprint(result), answer: r.text.slice(0, 1500) }, 'try-on check');
-    return parseOutfitCheck(r.json, items.length);
+    const parsed = parse(r.json);
+    const ok = (parsed as { ok?: boolean } | null)?.ok;
+    t.trace?.generation({
+      ...base, model: r.model, output: r.text, inputTokens: r.usage.inputTokens, outputTokens: r.usage.outputTokens,
+      latencyMs: Date.now() - t0, costUsd: r.usage.costUsd, extra: { passed: ok ?? null, requested_model: m.model, fell_back: r.model !== m.model },
+    });
+    deps.log?.info({ model: r.model, latencyMs: r.latencyMs, result: fingerprint(result), passed: ok ?? null, traceId: t.trace?.id }, 'try-on check');
+    return parsed;
   } catch (err) {
-    deps.log?.warn({ err: String(err).slice(0, 200) }, 'check model unavailable; result accepted unchecked');
+    t.timings.checkMs += Date.now() - t0;
+    t.trace?.generation({ ...base, model: m.model, output: '', latencyMs: Date.now() - t0, error: String(err).slice(0, 500) });
+    deps.log?.warn({ err: String(err).slice(0, 200) }, failMessage);
     return null;
   }
 }
 
+async function checkOutfit(
+  deps: PipelineDeps, env: Record<string, string | undefined>, original: Buffer, result: Buffer, items: Buffer[], cost: { usd: number }, t: Tracing,
+): Promise<OutfitCheck | null> {
+  return tracedCheck(deps, env, t, cost, {
+    system: OUTFIT_CHECK_SYSTEM, user: `Check this try-on. There are ${items.length} items.`,
+    images: [original, result, ...items], schema: OUTFIT_CHECK_SCHEMA, maxTokens: 2000,
+  }, (json) => parseOutfitCheck(json, items.length), result, 'check model unavailable; result accepted unchecked');
+}
+
 async function checkPass(
-  deps: PipelineDeps, env: Record<string, string | undefined>, original: Buffer, result: Buffer, garment: Buffer, cost: { usd: number },
+  deps: PipelineDeps, env: Record<string, string | undefined>, original: Buffer, result: Buffer, garment: Buffer, cost: { usd: number }, t: Tracing,
 ): Promise<CheckResult | null> {
-  const m = checkModels(env);
-  try {
-    const r = await deps.reasoner!.reason({
-      model: m.model, fallbackModels: m.fallbackModels, reasoningEffort: 'low', temperature: 0,
-      system: CHECK_SYSTEM, user: 'Check this try-on.',
-      images: [original, result, garment].map(asInput),
-      jsonSchema: CHECK_SCHEMA, maxOutputTokens: 1000,
-    }, AbortSignal.timeout(45_000));
-    cost.usd += r.usage.costUsd ?? 0;
-    deps.log?.info({ model: r.model, latencyMs: r.latencyMs, result: fingerprint(result), answer: r.text.slice(0, 1500) }, 'try-on check');
-    return parseCheck(r.json);
-  } catch (err) {
-    deps.log?.warn({ err: String(err).slice(0, 200) }, 'check model unavailable; pass accepted unchecked');
-    return null;
-  }
+  return tracedCheck(deps, env, t, cost, {
+    system: CHECK_SYSTEM, user: 'Check this try-on.', images: [original, result, garment], schema: CHECK_SCHEMA, maxTokens: 1000,
+  }, parseCheck, result, 'check model unavailable; pass accepted unchecked');
 }

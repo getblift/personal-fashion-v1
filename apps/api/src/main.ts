@@ -1,5 +1,6 @@
 import { createPool, isDatabaseConfigured } from '@stylist/db';
 import { FluxImageGenerator, managedIdentityTokenProvider, OpenRouterReasoner } from '@stylist/model-gateway';
+import { analyticsFromEnv } from '@stylist/telemetry';
 import { googleVerifier } from './auth.js';
 import { AzureBlobStore } from './blob.js';
 import { buildServer } from './server.js';
@@ -21,6 +22,10 @@ const llmKey = process.env.LLM_API_KEY ?? '';
 const reasoner = llmKey && llmKey !== 'unset'
   ? new OpenRouterReasoner({ apiKey: llmKey, appName: 'Stylist', timeoutMs: 75_000, maxRetries: 0, ...(process.env.LLM_BASE_URL ? { baseUrl: process.env.LLM_BASE_URL } : {}) })
   : null;
+// PostHog: off without POSTHOG_API_KEY. Users who have not chosen are tracked only where
+// ANALYTICS_DEFAULT=on (dev); everywhere else tracking starts when the user agrees.
+const analytics = analyticsFromEnv(process.env, { warn: (o, m) => console.warn(JSON.stringify({ ...o, msg: m })) });
+const analyticsDefault = process.env.ANALYTICS_DEFAULT === 'on';
 const pipeline = {
   generator,
   reasoner,
@@ -44,6 +49,8 @@ const app = buildServer({
     blobs,
     ...pipeline,
     maxGarments,
+    analytics,
+    analyticsDefault,
   },
 });
 
@@ -55,6 +62,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, () => {
     app.log.info({ signal }, 'shutting down');
     void app.close()
+      .then(() => analytics.flush())
       .then(() => pool?.end())
       .then(() => process.exit(0))
       .catch(() => process.exit(1));

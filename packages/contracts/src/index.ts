@@ -84,3 +84,47 @@ export const Health = z.object({
   database: z.enum(['ok', 'down', 'not_configured']),
 });
 export type Health = z.infer<typeof Health>;
+
+// ---------- App analytics (POST /v1/events) ----------
+// Funnel events the mobile app sends. The server adds its own (photo_uploaded, try_on_completed...)
+// so a funnel can mix both. Names are fixed here so dashboards never break on a typo.
+export const ClientEventName = z.enum([
+  'app_opened', 'screen_viewed', 'screen_left',
+  'consent_shown', 'consent_given', 'consent_declined',
+  'sign_in_started', 'signed_in', 'sign_in_failed', 'signed_out',
+  'profile_started', 'profile_step_completed', 'profile_abandoned',
+  'photo_picker_opened', 'photo_upload_started', 'photo_upload_failed',
+  'browse_started', 'item_viewed', 'item_added', 'item_removed',
+  'try_on_tapped', 'try_on_cancelled', 'result_viewed', 'result_saved', 'result_shared', 'result_rated',
+  'error_shown',
+]);
+export type ClientEventName = z.infer<typeof ClientEventName>;
+
+/** Event properties: flat and small on purpose (no photos, no free text beyond 200 characters). */
+export const EventProps = z.record(
+  z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
+  z.union([z.string().max(200), z.number().finite(), z.boolean(), z.null()]),
+).refine((o) => Object.keys(o).length <= 20, 'at most 20 properties');
+
+export const ClientEvent = z.object({
+  name: ClientEventName,
+  at: z.string().datetime(),
+  /** One app session (cold start to background); lets funnels and timings group events. */
+  sessionId: z.string().uuid(),
+  props: EventProps.default({}),
+});
+export type ClientEvent = z.infer<typeof ClientEvent>;
+
+export const ClientEventBatch = z.object({
+  /** The app sends events only after the user agreed; the server drops batches without it. */
+  consent: z.literal(true),
+  device: z.object({
+    platform: z.enum(['ios', 'android', 'web']),
+    appVersion: z.string().max(20),
+  }),
+  events: z.array(ClientEvent).min(1).max(50),
+});
+export type ClientEventBatch = z.infer<typeof ClientEventBatch>;
+
+export const ConsentUpdate = z.object({ analytics: z.boolean() });
+export type ConsentUpdate = z.infer<typeof ConsentUpdate>;

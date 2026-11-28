@@ -12,6 +12,8 @@ param allowedEmails = 'harshvardhanguptaus@gmail.com'
 param apiMinReplicas = 1
 // Most items per try-on (1-7). Each item is one render step: about $0.06 and 15 s.
 param tryMaxGarments = 5
+// Dev only: track test users without asking, so traces appear while testing.
+param analyticsDefault = 'on'
 param enableBackgroundCompute = false
 // Secrets are passed on the command line, never stored in this file:
 //   --parameters llmApiKey=$LLM_API_KEY databaseUrl=$NEON_DATABASE_URL

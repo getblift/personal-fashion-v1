@@ -53,6 +53,9 @@ importers:
       '@stylist/model-gateway':
         specifier: workspace:*
         version: link:../../packages/model-gateway
+      '@stylist/telemetry':
+        specifier: workspace:*
+        version: link:../../packages/telemetry
       fastify:
         specifier: ^5.2.0
         version: 5.12.7
@@ -97,6 +100,8 @@ importers:
   packages/model-gateway: {}
 
   packages/site-adapters: {}
+
+  packages/telemetry: {}
 
 packages:
 

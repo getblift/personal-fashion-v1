@@ -11,6 +11,7 @@
     "@stylist/contracts": "workspace:*",
     "@stylist/db": "workspace:*",
     "fastify": "^5.2.0",
-    "@stylist/model-gateway": "workspace:*"
+    "@stylist/model-gateway": "workspace:*",
+    "@stylist/telemetry": "workspace:*"
   }
 }

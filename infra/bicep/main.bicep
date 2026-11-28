@@ -50,6 +50,17 @@ param llmApiKey string = ''
 @description('Access code for the /try page. Empty disables the page (fail closed).')
 param tryAccessCode string = ''
 
+@secure()
+@description('PostHog project API key for analytics and AI traces. Empty turns analytics off.')
+param posthogApiKey string = ''
+
+@description('PostHog host: https://us.i.posthog.com or https://eu.i.posthog.com.')
+param posthogHost string = 'https://us.i.posthog.com'
+
+@description('Track users who have not chosen yet. Only dev should be on; elsewhere tracking waits for consent.')
+@allowed(['on', 'off'])
+param analyticsDefault string = 'off'
+
 @description('Google accounts allowed to use the extension (comma-separated; "*" = any). Empty = nobody.')
 param allowedEmails string = ''
 
@@ -175,7 +186,7 @@ resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01'
   }
 }
 
-resource containers 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = [for c in ['photos', 'products', 'results', 'exports']: {
+resource containers 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = [for c in ['photos', 'products', 'results', 'exports', 'traces', 'consent']: {
   parent: blobService
   name: c
   properties: { publicAccess: 'None' }
@@ -193,6 +204,16 @@ resource lifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05
           type: 'Lifecycle'
           definition: {
             filters: { blobTypes: ['blockBlob'], prefixMatch: ['results/'] }
+            actions: { baseBlob: { delete: { daysAfterModificationGreaterThan: 30 } } }
+          }
+        }
+        {
+          // Try-on traces: the shopper's photo, product photos, renders and the full record.
+          name: 'expire-traces'
+          enabled: true
+          type: 'Lifecycle'
+          definition: {
+            filters: { blobTypes: ['blockBlob'], prefixMatch: ['traces/'] }
             actions: { baseBlob: { delete: { daysAfterModificationGreaterThan: 30 } } }
           }
         }
@@ -316,6 +337,7 @@ var commonSecrets = [
   { name: 'llm-api-key', value: empty(llmApiKey) ? 'unset' : llmApiKey }
   { name: 'database-url', value: empty(databaseUrl) ? 'unset' : databaseUrl }
   { name: 'pubsub-connection', value: pubsub.listKeys().primaryConnectionString }
+  { name: 'posthog-api-key', value: empty(posthogApiKey) ? 'unset' : posthogApiKey }
 ]
 var commonEnv = [
   { name: 'APP_ENV', value: env }
@@ -327,6 +349,9 @@ var commonEnv = [
   { name: 'LLM_API_KEY', secretRef: 'llm-api-key' }
   { name: 'DATABASE_URL', secretRef: 'database-url' }
   { name: 'PUBSUB_CONNECTION', secretRef: 'pubsub-connection' }
+  { name: 'POSTHOG_API_KEY', secretRef: 'posthog-api-key' }
+  { name: 'POSTHOG_HOST', value: posthogHost }
+  { name: 'ANALYTICS_DEFAULT', value: analyticsDefault }
   { name: 'ENTRA_TENANT_ID', value: entraTenantId }
   { name: 'ENTRA_ISSUER', value: empty(entraTenantId) ? '' : 'https://${entraTenantId}.ciamlogin.com/${entraTenantId}/v2.0' }
   { name: 'ENTRA_AUDIENCE', value: entraAudience }
