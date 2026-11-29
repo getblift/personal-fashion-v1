@@ -1,5 +1,5 @@
 import { createPool, isDatabaseConfigured } from '@stylist/db';
-import { FluxImageGenerator, managedIdentityTokenProvider, OpenRouterReasoner } from '@stylist/model-gateway';
+import { AzureOpenAIReasoner, FluxImageGenerator, managedIdentityTokenProvider, OpenRouterReasoner } from '@stylist/model-gateway';
 import { analyticsFromEnv } from '@stylist/telemetry';
 import { HttpVisionClient, limitsFromEnv } from './identity.js';
 import { googleVerifier } from './auth.js';
@@ -16,13 +16,19 @@ const account = process.env.STORAGE_ACCOUNT;
 const blobs = account && hasIdentity ? new AzureBlobStore(account, tokens) : null;
 const accessCode = process.env.TRY_ACCESS_CODE ?? '';
 const maxGarments = Number(process.env.TRY_MAX_GARMENTS ?? 3);
-// Free vision model for the decision and check steps. The body-reading decision call took over 30 s
-// live (31 Oct), so allow 75 s; no provider-level retry, because the pipeline already moves on to
-// the next model and then falls back to title rules.
+// Vision model for the decision and check steps.
+// - LLM_PROVIDER=azure: an Azure OpenAI deployment (AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_DEPLOYMENT),
+//   signed in with the managed identity. One retry on throttling or a dropped connection.
+// - otherwise OpenRouter (LLM_API_KEY). Free models: the body-reading decision call took over 30 s
+//   live (31 Oct), so allow 75 s; no provider-level retry, because the pipeline moves on to the
+//   next model and then falls back to title rules.
 const llmKey = process.env.LLM_API_KEY ?? '';
-const reasoner = llmKey && llmKey !== 'unset'
-  ? new OpenRouterReasoner({ apiKey: llmKey, appName: 'Stylist', timeoutMs: 75_000, maxRetries: 0, ...(process.env.LLM_BASE_URL ? { baseUrl: process.env.LLM_BASE_URL } : {}) })
-  : null;
+const azureLlm = process.env.LLM_PROVIDER === 'azure' ? process.env.AZURE_OPENAI_ENDPOINT ?? '' : '';
+const reasoner = azureLlm && hasIdentity
+  ? new AzureOpenAIReasoner({ endpoint: azureLlm, tokenProvider: tokens, timeoutMs: 75_000, maxRetries: 1 })
+  : llmKey && llmKey !== 'unset' && process.env.LLM_PROVIDER !== 'azure'
+    ? new OpenRouterReasoner({ apiKey: llmKey, appName: 'Stylist', timeoutMs: 75_000, maxRetries: 0, ...(process.env.LLM_BASE_URL ? { baseUrl: process.env.LLM_BASE_URL } : {}) })
+    : null;
 // PostHog: off without POSTHOG_API_KEY. Users who have not chosen are tracked only where
 // ANALYTICS_DEFAULT=on (dev); everywhere else tracking starts when the user agrees.
 const analytics = analyticsFromEnv(process.env, { warn: (o, m) => console.warn(JSON.stringify({ ...o, msg: m })) });

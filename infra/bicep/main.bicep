@@ -90,9 +90,17 @@ param tryMode string = 'oneshot'
 @description('Most try-ons per day per API copy.')
 param tryDailyLimit int = 30
 
-@description('Reasoning model provider and endpoint.')
-param llmProvider string = 'openrouter'
+@description('Vision model provider: azure (deployment on the Foundry resource, managed identity, no key) or openrouter (needs llmApiKey).')
+@allowed(['azure', 'openrouter'])
+param llmProvider string = 'azure'
 param llmBaseUrl string = 'https://openrouter.ai/api/v1'
+
+@description('Azure OpenAI deployment for the decision and check steps, and the model behind it. Target: gpt-6.1-terra once the subscription has quota for it; gpt-5-mini meanwhile.')
+param visionDeployment string = 'vision-check'
+param visionModel string = 'gpt-5-mini'
+param visionModelVersion string = '2025-08-07'
+@description('Thousands of tokens per minute for the vision deployment.')
+param visionCapacity int = 100
 
 @secure()
 @description('Postgres connection string. In dev this points at Neon; in beta at the Azure server.')
@@ -119,8 +127,12 @@ var tags = {
 }
 var roleStorageBlobDataContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 
-// 1. Network: free. Container Apps needs a delegated subnet of at least /27.
-resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
+// 1. Network: only with the private Azure Postgres (beta). A Container Apps environment in our own
+// VNet makes Azure create a Standard load balancer and public IP in its managed resource group,
+// billed to us: in dev that was ~INR 1,660 of Nov 2026's ~INR 2,080 (80% of the app's bill).
+// Without a VNet, Azure runs the ingress itself and bills none of that. The VNet setting of an
+// environment can't be changed in place: switching means recreating it (infra/scripts/30-recreate-env.sh).
+resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = if (createPostgres) {
   name: '${name}-vnet'
   location: location
   tags: tags
@@ -263,7 +275,14 @@ module acrPull 'modules/acr-pull.bicep' = {
 module foundryUser 'modules/foundry-user.bicep' = {
   name: '${name}-foundry'
   scope: resourceGroup(foundryResourceGroup)
-  params: { foundryName: foundryName, principalId: identity.properties.principalId }
+  params: {
+    foundryName: foundryName
+    principalId: identity.properties.principalId
+    visionDeployment: llmProvider == 'azure' ? visionDeployment : ''
+    visionModel: visionModel
+    visionModelVersion: visionModelVersion
+    visionCapacity: visionCapacity
+  }
 }
 
 // 5. PostgreSQL (beta and prod only). Private access through the delegated subnet.
@@ -326,7 +345,7 @@ resource acaEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
   tags: tags
   properties: {
     workloadProfiles: [ { name: 'Consumption', workloadProfileType: 'Consumption' } ]
-    vnetConfiguration: { infrastructureSubnetId: '${vnet.id}/subnets/aca', internal: false }
+    vnetConfiguration: createPostgres ? { infrastructureSubnetId: '${vnet.id}/subnets/aca', internal: false } : null
     appLogsConfiguration: {
       destination: 'log-analytics'
       logAnalyticsConfiguration: {
@@ -352,6 +371,8 @@ var commonEnv = [
   { name: 'FOUNDRY_ENDPOINT', value: 'https://${foundryName}.cognitiveservices.azure.com/' }
   { name: 'LLM_PROVIDER', value: llmProvider }
   { name: 'LLM_BASE_URL', value: llmBaseUrl }
+  { name: 'AZURE_OPENAI_ENDPOINT', value: 'https://${foundryName}.openai.azure.com/' }
+  { name: 'AZURE_OPENAI_DEPLOYMENT', value: visionDeployment }
   { name: 'LLM_API_KEY', secretRef: 'llm-api-key' }
   { name: 'DATABASE_URL', secretRef: 'database-url' }
   { name: 'PUBSUB_CONNECTION', secretRef: 'pubsub-connection' }

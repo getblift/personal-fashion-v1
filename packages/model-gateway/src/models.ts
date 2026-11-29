@@ -13,9 +13,13 @@ export interface ModelChoice {
   fallbackModels: string[];
 }
 
+/** On Azure a "model" is our deployment name; one deployment serves every step. */
+const AZURE_DEFAULT_DEPLOYMENT = 'vision-check';
+
 function fromEnv(name: string, defaults: string[], env: Record<string, string | undefined>): ModelChoice {
   const list = (env[name] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  const chosen = list.length > 0 ? list : defaults;
+  const providerDefault = env.LLM_PROVIDER === 'azure' ? [env.AZURE_OPENAI_DEPLOYMENT || AZURE_DEFAULT_DEPLOYMENT] : defaults;
+  const chosen = list.length > 0 ? list : providerDefault;
   return { model: chosen[0]!, fallbackModels: chosen.slice(1) };
 }
 
