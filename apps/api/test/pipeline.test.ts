@@ -1,7 +1,7 @@
 import type { GenerateRequest, ImageGenerator, Reasoner, ReasonRequest } from '@stylist/model-gateway';
 import { describe, expect, it } from 'vitest';
 import {
-  bodyText, categoryFromTitle, decideUserText, outfitPrompt, parseAdvice, parseDecisions, parseOutfitCheck, planOutfit,
+  bodyText, categoryFromTitle, decideUserText, outfitPrompt, parseAdvice, parseDecisions, parseOutfitCheck, planOutfit, stylingForItems,
   type Decision,
 } from '../src/outfit.js';
 import { Trace, type Analytics, type AnalyticsEvent } from '@stylist/telemetry';
@@ -318,5 +318,23 @@ describe('try-on pipeline, per item', () => {
     expect(gen.calls).toHaveLength(2);
     expect(gen.calls[1]!.seed).toBe(gen.calls[0]!.seed! + 1);
     expect(out.passes[0]).toMatchObject({ check: 'passed', retried: true });
+  });
+});
+
+describe('stylingForItems', () => {
+  const d = (category: Decision['category']): Decision => ({ image: 0, category, description: '', wornByModel: false, source: 'model' });
+  const look = [d('top'), d('bottom')];
+  it('drops styling that would add shoes, belts, jewellery or layers the user did not pick (seen live, 29 Nov)', () => {
+    expect(stylingForItems('Front-tuck the red tee into the jeans, add a slim belt, sleeves down, keep shoes neutral and low-heeled.', look))
+      .toBe('Front-tuck the red tee into the jeans, sleeves down');
+    expect(stylingForItems('Wear kurta untucked over slim navy jeans roll sleeves to show tattoo, pair with clean sneakers or loafers.', look))
+      .toBe('Wear kurta untucked over slim navy jeans roll sleeves to show tattoo');
+    expect(stylingForItems('Wear the kurti untucked over the high-waist palazzo show side slits, keep sleeves down minimal gold earrings.', look))
+      .toBe('Wear the kurti untucked over the high-waist palazzo show side slits');
+    expect(stylingForItems('Tuck the shirt in, sleeves rolled once.', look)).toBe('Tuck the shirt in, sleeves rolled once.');
+  });
+  it('keeps styling about an item kind that is in the look', () => {
+    expect(stylingForItems('Tuck the shirt in, wear the loafers without socks.', [...look, d('shoes')])).toBe('Tuck the shirt in, wear the loafers without socks.');
+    expect(stylingForItems('Wear the blazer open.', [...look, d('outerwear')])).toBe('Wear the blazer open.');
   });
 });
