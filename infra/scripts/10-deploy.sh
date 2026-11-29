@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Step 1-3: preview, then deploy the Bicep template. Secrets come from the shell, never from files.
-# Usage: ENV=dev LLM_API_KEY=... DATABASE_URL=... [TRY_ACCESS_CODE=...] [POSTHOG_API_KEY=...] [IMAGE_TAG=<git sha>] ./10-deploy.sh [--apply]
+# Usage: ENV=dev LLM_API_KEY=... DATABASE_URL=... [TRY_ACCESS_CODE=...] [POSTHOG_API_KEY=...] [VISION_TAG=<git sha>] [IMAGE_TAG=<git sha>] ./10-deploy.sh [--apply]
 #        ENV=beta LLM_API_KEY=... PG_ADMIN_PASSWORD=... DATABASE_URL=... ./10-deploy.sh [--apply]
 set -euo pipefail
 ENV=${ENV:?set ENV to dev or beta}
@@ -26,6 +26,13 @@ if [ -z "${IMAGE_TAG:-}" ]; then
     "") echo "[1.0] API not created yet; using the template's placeholder image" ;;
     *) echo "Live API image is '$LIVE' (not ours). Set IMAGE_TAG explicitly." >&2; exit 1 ;;
   esac
+fi
+# Identity-lock sidecar: VISION_TAG if given, otherwise keep the live sidecar image (if any).
+if [ -n "${VISION_TAG:-}" ]; then
+  PARAMS+=(-p visionImage="$REG/stylist-vision:$VISION_TAG")
+else
+  LIVE_VISION=$(az containerapp show -g "$RG" -n "stylist-$ENV-api" --query "properties.template.containers[?name=='vision'].image | [0]" -o tsv 2>/dev/null || true)
+  [ -n "$LIVE_VISION" ] && PARAMS+=(-p visionImage="$LIVE_VISION") && echo "[1.0] keeping live vision image $LIVE_VISION"
 fi
 if [ -n "${IMAGE_TAG:-}" ]; then
   PARAMS+=(-p apiImage="$REG/stylist-api:$IMAGE_TAG" -p workerImage="$REG/stylist-worker:$IMAGE_TAG")

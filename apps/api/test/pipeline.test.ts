@@ -22,7 +22,7 @@ function generator() {
   return { g, calls };
 }
 
-const OK_ONESHOT = { same_person: true, body_kept: true, missing_items: [], reason: 'ok' };
+const OK_ONESHOT = { same_person: true, body_kept: true, missing_items: [], added: [], features_kept: true, reason: 'ok' };
 const OK_PASS = { same_person: true, item_worn: true, reason: 'ok' };
 
 /** Answers decision calls with `decide` and check calls with the next item of `checks`. */
@@ -114,10 +114,18 @@ describe('outfit rules', () => {
   });
 
   it('reads the one-shot check, ignoring item numbers out of range', () => {
-    expect(parseOutfitCheck({ same_person: true, body_kept: true, missing_items: [2, 9], reason: 'no jacket' }, 2))
-      .toEqual({ ok: false, samePerson: true, bodyKept: true, missing: [2], reason: 'no jacket' });
+    expect(parseOutfitCheck({ same_person: true, body_kept: true, missing_items: [2, 9], added: [], features_kept: true, reason: 'no jacket' }, 2))
+      .toEqual({ ok: false, samePerson: true, bodyKept: true, missing: [2], added: [], featuresKept: true, reason: 'no jacket' });
     expect(parseOutfitCheck(OK_ONESHOT, 2)!.ok).toBe(true);
     expect(parseOutfitCheck({ same_person: 'yes' }, 2)).toBeNull();
+  });
+
+  it('fails the check when anything was added or a distinctive feature changed, and when the answer is incomplete', () => {
+    const base = { same_person: true, body_kept: true, missing_items: [], reason: 'x' };
+    expect(parseOutfitCheck({ ...base, added: ['gold necklace'], features_kept: true }, 1)).toMatchObject({ ok: false, added: ['gold necklace'] });
+    expect(parseOutfitCheck({ ...base, added: [], features_kept: false }, 1)).toMatchObject({ ok: false, featuresKept: false });
+    expect(parseOutfitCheck({ ...base, added: [' '], features_kept: true }, 1)!.ok).toBe(true);
+    expect(parseOutfitCheck(base, 1)).toBeNull();
   });
 });
 
@@ -147,7 +155,7 @@ describe('try-on pipeline, one shot (default)', () => {
 
   it('regenerates only when the check fails, telling the model what was wrong', async () => {
     const gen = generator();
-    const llm = reasoner(DECIDE, [{ same_person: false, body_kept: true, missing_items: [2], reason: 'face changed, no blazer' }, OK_ONESHOT]);
+    const llm = reasoner(DECIDE, [{ same_person: false, body_kept: true, missing_items: [2], added: [], features_kept: true, reason: 'face changed, no blazer' }, OK_ONESHOT]);
     const out = await runTryOn(deps({ generator: gen.g, reasoner: llm.r, maxRetries: 1 }), PERSON, GARMENTS, { note: '' });
     expect(gen.calls).toHaveLength(2);
     expect(gen.calls[1]!.seed).toBe(gen.calls[0]!.seed! + 1);
@@ -159,7 +167,7 @@ describe('try-on pipeline, one shot (default)', () => {
 
   it('stops at the retry budget and says what is still off', async () => {
     const gen = generator();
-    const bad = { same_person: true, body_kept: false, missing_items: [], reason: '' };
+    const bad = { same_person: true, body_kept: false, missing_items: [], added: [], features_kept: true, reason: '' };
     const llm = reasoner(DECIDE, [bad, bad, bad]);
     const out = await runTryOn(deps({ generator: gen.g, reasoner: llm.r, maxRetries: 1 }), PERSON, GARMENTS, { note: '' });
     expect(gen.calls).toHaveLength(2);
@@ -244,7 +252,7 @@ describe('try-on pipeline, debugging and slot rules', () => {
     const gen = generator();
     const llm = reasoner({ person: PERSON_CARD, styling: 'open', products: [
       { product: 1, best_photo: 3, category: 'top', worn_by_model: false, description: 'white tee', verdict: 'suits you' }] },
-    [{ same_person: true, body_kept: false, missing_items: [], reason: 'taller' }, OK_ONESHOT]);
+    [{ same_person: true, body_kept: false, missing_items: [], added: [], features_kept: true, reason: 'taller' }, OK_ONESHOT]);
     const events: AnalyticsEvent[] = [];
     const analytics: Analytics = { enabled: true, capture: (e) => { events.push(e); }, flush: async () => undefined };
     const trace = new Trace(analytics, 'u_test', 'try-on');

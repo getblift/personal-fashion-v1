@@ -42,6 +42,12 @@ param extensionOrigin string
 param apiImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 param workerImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 
+@description('Identity-lock sidecar image (apps/vision). Empty: no sidecar, try-ons run without the lock.')
+param visionImage string = ''
+
+@description('Refuse try-ons that fail the identity checks (only with the sidecar).')
+param identityStrict bool = true
+
 @secure()
 @description('API key for the reasoning model provider (OpenRouter). Passed from the shell, never stored in files.')
 param llmApiKey string = ''
@@ -382,7 +388,7 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
       registries: registries
     }
     template: {
-      containers: [
+      containers: concat([
         {
           name: 'api'
           image: apiImage
@@ -396,10 +402,25 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'TRY_CHECK', value: tryCheck ? 'on' : 'off' }
             { name: 'TRY_MAX_RETRIES', value: string(tryMaxRetries) }
             { name: 'TRY_MODE', value: tryMode }
+          ], empty(visionImage) ? [] : [
+            { name: 'VISION_URL', value: 'http://127.0.0.1:8090' }
+            { name: 'IDENTITY_STRICT', value: identityStrict ? 'on' : 'off' }
           ])
           probes: apiProbes
         }
-      ]
+      ], empty(visionImage) ? [] : [
+        {
+          // Measures each render against the user's photo; localhost only, no ingress.
+          // 0.25+0.5 CPU and 0.5+1 GiB make a valid 0.75 CPU / 1.5 GiB consumption size.
+          name: 'vision'
+          image: visionImage
+          resources: { cpu: json('0.5'), memory: '1Gi' }
+          probes: [
+            { type: 'Liveness', httpGet: { path: '/health', port: 8090 }, periodSeconds: 30 }
+            { type: 'Readiness', httpGet: { path: '/health', port: 8090 }, periodSeconds: 10 }
+          ]
+        }
+      ])
       scale: {
         minReplicas: apiMinReplicas
         maxReplicas: apiMaxReplicas

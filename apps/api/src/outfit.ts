@@ -198,6 +198,8 @@ export function outfitPrompt(items: Decision[], ctx: {
     anyModel ? 'Some item images show a shop model: copy only the item, never that model\'s face, hair, body, skin tone or pose.' : '',
     bodyText(ctx.body, ctx.profile),
     'Keep the face, hair, skin tone, pose, framing and background of image 1. Match each item\'s colour, fabric, pattern, length and details exactly. Full-length, photorealistic.',
+    'Keep the body exactly as in image 1: the same height, weight, belly, chest, shoulder and hip width and leg length. Do not slim, flatter, lengthen or reshape the person; the new clothes fit the body as it is.',
+    'Add nothing that is neither in image 1 nor one of the items: no belts, watches, jewellery, bags, hats, glasses, tattoos or make-up. Belt loops stay empty unless a belt is one of the items. Footwear stays exactly as in image 1 unless footwear is one of the items.',
     styling ? `Styling: ${styling}.` : '',
     note ? `Styling note: ${note}.` : '',
     ctx.retryReason ? `A previous attempt was rejected because: ${clean(ctx.retryReason, 160)}. Fix that.` : '',
@@ -358,6 +360,8 @@ export const OUTFIT_CHECK_SYSTEM = [
   'same_person: is the person in image 2 clearly the same individual as in image 1 (face, hair, skin tone)? Minor lighting differences are fine.',
   'body_kept: are height, build and proportions the same as in image 1 (not slimmer, taller, more muscular)?',
   'missing_items: the numbers of items that are not worn in image 2, or worn with the wrong type, colour or pattern. Empty if all are right.',
+  'added: anything visible on the person in image 2 that is neither in image 1 nor one of the items: extra clothing, jewellery, bags, hats, glasses, tattoos, make-up. Short names; empty if nothing was added.',
+  'features_kept: are all of the person\'s distinctive features in image 1 still there and unchanged in image 2 (glasses, beard, moustache, turban, bindi, nose stud, earrings, tattoos, hairstyle, hair colour)? Covered by a new item is fine.',
   'reason: if anything is wrong, say briefly what (at most 20 words); otherwise "ok".',
   'Answer only with JSON that follows the schema.',
 ].join('\n');
@@ -367,23 +371,34 @@ export const OUTFIT_CHECK_SCHEMA = {
   schema: {
     type: 'object',
     additionalProperties: false,
-    required: ['same_person', 'body_kept', 'missing_items', 'reason'],
+    required: ['same_person', 'body_kept', 'missing_items', 'added', 'features_kept', 'reason'],
     properties: {
       same_person: { type: 'boolean' }, body_kept: { type: 'boolean' },
-      missing_items: { type: 'array', items: { type: 'integer' } }, reason: { type: 'string' },
+      missing_items: { type: 'array', items: { type: 'integer' } },
+      added: { type: 'array', items: { type: 'string' } }, features_kept: { type: 'boolean' },
+      reason: { type: 'string' },
     },
   },
 };
 
-export interface OutfitCheck { ok: boolean; samePerson: boolean; bodyKept: boolean; missing: number[]; reason: string }
+export interface OutfitCheck {
+  ok: boolean; samePerson: boolean; bodyKept: boolean; missing: number[];
+  /** Things on the person that are neither theirs nor picked items. */
+  added: string[];
+  featuresKept: boolean;
+  reason: string;
+}
 
 export function parseOutfitCheck(json: unknown, items: number): OutfitCheck | null {
   const j = json as Record<string, unknown> | null;
   if (!j || typeof j.same_person !== 'boolean' || typeof j.body_kept !== 'boolean') return null;
+  // An answer without the two newer fields is incomplete, not a pass.
+  if (!Array.isArray(j.added) || typeof j.features_kept !== 'boolean') return null;
   const missing = (Array.isArray(j.missing_items) ? j.missing_items : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= items);
+  const added = j.added.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.slice(0, 40)).slice(0, 8);
   return {
-    ok: j.same_person && j.body_kept && missing.length === 0,
-    samePerson: j.same_person, bodyKept: j.body_kept, missing,
+    ok: j.same_person && j.body_kept && j.features_kept && missing.length === 0 && added.length === 0,
+    samePerson: j.same_person, bodyKept: j.body_kept, missing, added, featuresKept: j.features_kept,
     reason: typeof j.reason === 'string' ? j.reason.slice(0, 160) : '',
   };
 }

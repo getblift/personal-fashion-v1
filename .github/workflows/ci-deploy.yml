@@ -48,6 +48,13 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres:ci@localhost:5432/stylist
       - run: pnpm build
+      # Identity-lock measuring service (apps/vision): same Python and OpenCV as its image.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install opencv-python-headless==5.0.0.93 numpy==2.5.3
+      - run: bash apps/vision/scripts/fetch-models.sh
+      - run: python -m unittest discover -s apps/vision/tests -v
       - uses: actions/upload-artifact@v4
         with:
           name: bundles
@@ -92,6 +99,14 @@ jobs:
           docker build --build-arg GIT_SHA=$TAG --build-arg BASE_IMAGE=$ACR.azurecr.io/base/node:22-alpine -f apps/worker/Dockerfile -t $ACR.azurecr.io/stylist-worker:$TAG .
           docker push $ACR.azurecr.io/stylist-api:$TAG
           docker push $ACR.azurecr.io/stylist-worker:$TAG
+          # Identity-lock sidecar: rebuilt only when apps/vision changed in this push.
+          if git diff --quiet ${{ github.event.before }} $GITHUB_SHA -- apps/vision 2>/dev/null; then
+            echo "VISION_CHANGED=false" >> $GITHUB_ENV
+          else
+            docker build --build-arg GIT_SHA=$TAG --build-arg BASE_IMAGE=$ACR.azurecr.io/base/python:3.13-slim -f apps/vision/Dockerfile -t $ACR.azurecr.io/stylist-vision:$TAG .
+            docker push $ACR.azurecr.io/stylist-vision:$TAG
+            echo "VISION_CHANGED=true" >> $GITHUB_ENV
+          fi
 
       - name: Migrate (stops the release on failure)
         if: vars.DATABASE_CONFIGURED == 'true'
@@ -109,14 +124,19 @@ jobs:
 
       - name: Remember the live image (for rollback)
         run: |
-          PREV=$(az containerapp show -g $RG -n $API --query "properties.template.containers[0].image" -o tsv)
+          PREV=$(az containerapp show -g $RG -n $API --query "properties.template.containers[?name=='api'].image | [0]" -o tsv)
           echo "PREV_IMAGE=$PREV" >> $GITHUB_ENV
           echo "live image: $PREV"
 
       - name: Release (single-version mode keeps the old version serving until the new one is ready)
         run: |
           SUFFIX=r${GITHUB_SHA::7}
-          az containerapp update -g $RG -n $API --image $ACR.azurecr.io/stylist-api:$TAG --revision-suffix $SUFFIX -o none
+          # The sidecar is only updated when it already exists (it is added by infra/scripts/10-deploy.sh).
+          HAS_VISION=$(az containerapp show -g $RG -n $API --query "length(properties.template.containers[?name=='vision'])" -o tsv)
+          if [ "$VISION_CHANGED" = "true" ] && [ "$HAS_VISION" = "1" ]; then
+            az containerapp update -g $RG -n $API --container-name vision --image $ACR.azurecr.io/stylist-vision:$TAG --revision-suffix v${GITHUB_SHA::7} -o none
+          fi
+          az containerapp update -g $RG -n $API --container-name api --image $ACR.azurecr.io/stylist-api:$TAG --revision-suffix $SUFFIX -o none
           NEW=$API--$SUFFIX
           for i in $(seq 1 18); do
             h=$(az containerapp revision show -g $RG -n $API --revision $NEW --query properties.healthState -o tsv)
@@ -135,4 +155,4 @@ jobs:
 
       - name: Roll back on failure (redeploy the previous image)
         if: failure() && env.PREV_IMAGE != ''
-        run: az containerapp update -g $RG -n $API --image "$PREV_IMAGE" -o none
+        run: az containerapp update -g $RG -n $API --container-name api --image "$PREV_IMAGE" -o none

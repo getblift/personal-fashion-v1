@@ -7,10 +7,11 @@ import { noopAnalytics, Trace, type Analytics } from '@stylist/telemetry';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { appContext, ConsentStore, registerEvents, TraceMedia, trackServer, userDistinctId } from './analytics.js';
 import { emailAllowed, type User, type Verifier } from './auth.js';
+import type { PhotoAnalysis } from './identity.js';
 import type { BlobStore } from './blob.js';
 import { fingerprint, runTryOn } from './pipeline.js';
 import {
-  clampGarments, codeMatches, decodeImage, NothingToWearError, outcomeBody, parseGarments, pipelineDeps,
+  AccuracyError, clampGarments, codeMatches, decodeImage, NOT_ACCURATE_MESSAGE, NothingToWearError, outcomeBody, parseGarments, pipelineDeps,
   type DailyLimiter, type PipelineSettings,
 } from './try-on.js';
 
@@ -29,6 +30,23 @@ export interface MeDeps extends PipelineSettings {
 /** Storage paths use a hash of the user ID, never the email. */
 export function userKey(user: User): string {
   return createHash('sha256').update(user.id).digest('hex').slice(0, 32);
+}
+
+const PHOTO_ADVICE: Record<string, string> = {
+  no_person: 'we couldn\'t find a person',
+  more_than_one_person: 'only you should be in the photo',
+  no_face: 'your face needs to be visible',
+  more_than_one_face: 'only one face should be visible',
+  face_too_small: 'stand a little closer so your face is clearer',
+  feet_not_visible: 'your feet need to be in the photo',
+  head_cut_off: 'leave a little space above your head',
+  body_not_clearly_visible: 'stand facing the camera with your arms at your sides',
+};
+
+/** One friendly sentence from the photo problems, in the order the user should fix them. */
+export function photoAdvice(problems: string[]): string {
+  const tips = problems.map((p) => PHOTO_ADVICE[p]).filter(Boolean);
+  return tips.length ? `This photo won't give an accurate try-on: ${tips.join('; ')}.` : 'This photo won\'t give an accurate try-on. Please use a full-length photo.';
 }
 
 export function registerMe(app: FastifyInstance, deps: MeDeps, limiter: DailyLimiter): void {
@@ -111,7 +129,26 @@ export function registerMe(app: FastifyInstance, deps: MeDeps, limiter: DailyLim
     const photo = decodeImage((req.body as { photo?: unknown } | null)?.photo);
     if (!photo) return reply.code(400).send({ error: 'Add a JPEG, PNG or WebP photo (max 2 MB).' });
     const blobs = storage(reply); if (!blobs) return reply;
+    // With the measuring service, a photo that can't give a precise try-on is refused up front,
+    // and its measurements are kept as the reference every try-on is judged against.
+    let reference: PhotoAnalysis | null = null;
+    if (deps.vision) {
+      try {
+        reference = await deps.vision.analyze(photo);
+      } catch (err) {
+        req.log.warn({ err: String(err).slice(0, 200) }, 'photo check unavailable');
+        return reply.code(503).send({ error: 'We couldn\'t check your photo just now. Please try again in a minute.' });
+      }
+      if (reference.problems.length) {
+        await trackServer(tracking, userKey(user), req, 'photo_rejected', { problems: reference.problems.join(',') });
+        return reply.code(422).send({ error: photoAdvice(reference.problems), problems: reference.problems, code: 'photo_unusable' });
+      }
+    }
     await blobs.put(`photos/${userKey(user)}/person.jpg`, photo, 'image/jpeg');
+    if (reference) {
+      // Biometric data (face fingerprint, body proportions): stored next to the photo and deleted with it.
+      await blobs.put(`photos/${userKey(user)}/reference.json`, Buffer.from(JSON.stringify({ face: reference.face, body: reference.body, size: reference.size })), 'application/json');
+    }
     req.log.info({ user: userKey(user).slice(0, 8), photo: fingerprint(photo), bytes: photo.length }, 'profile photo saved');
     await trackServer(tracking, userKey(user), req, 'photo_uploaded', { bytes: photo.length });
     return { ok: true };
@@ -181,6 +218,9 @@ export function registerMe(app: FastifyInstance, deps: MeDeps, limiter: DailyLim
         cost_usd: r.estimatedCostUsd, renders: r.renders, retried: r.passes.some((p) => p.retried),
         check: r.passes.some((p) => p.check === 'failed') ? 'failed' : r.passes.every((p) => p.check === 'skipped') ? 'skipped' : 'passed',
         decided_by: r.decidedBy, decide_model: r.decideModel, rendered_items: r.passes.length, mode: r.mode,
+        identity_checked: r.identity !== null,
+        skin_max_de: r.identity?.report.skin_max_de ?? null, pose_offset: r.identity?.report.pose_offset ?? null,
+        reference_px_saved: r.referencePixels ? Math.round((1 - r.referencePixels.after / r.referencePixels.before) * 100) / 100 : null,
       };
       log.info({ ...result, passes: r.passes, via: 'app' }, 'try-on done');
       finish(trace?.end({ input: request, output: { ...result, notes: r.notes, image: `traces/${trace.id}/render-${r.renders}.jpg` } }));
@@ -191,6 +231,15 @@ export function registerMe(app: FastifyInstance, deps: MeDeps, limiter: DailyLim
       const nothing = err instanceof NothingToWearError;
       const message = String(err).slice(0, 300);
       finish(trace?.end({ input: request, output: null, error: message }));
+      if (err instanceof AccuracyError) {
+        // Nothing was shown: every render failed a measurement or a check. The cost was still spent.
+        log.warn({ failures: err.failures, renders: err.renders, costUsd: err.costUsd }, 'try-on refused: not accurate');
+        await trackServer(tracking, key, req, 'try_on_failed', {
+          ...request, reason: 'not_accurate', renders: err.renders, cost_usd: Math.round(err.costUsd * 10_000) / 10_000,
+          failed_checks: [...new Set(err.failures.map((f) => f.split(':')[0]))].join(',').slice(0, 200), trace_id: trace?.id ?? null,
+        });
+        return reply.code(422).send({ error: NOT_ACCURATE_MESSAGE, code: 'not_accurate', traceId: trace?.id ?? null });
+      }
       await trackServer(tracking, key, req, 'try_on_failed', { ...request, reason: nothing ? 'nothing_to_wear' : 'model_error', trace_id: trace?.id ?? null });
       if (nothing) return reply.code(400).send({ error: (err as Error).message });
       log.error({ err: message }, 'try-on failed');

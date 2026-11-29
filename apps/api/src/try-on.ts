@@ -4,7 +4,8 @@ import { timingSafeEqual } from 'node:crypto';
 import type { ImageGenerator, Reasoner } from '@stylist/model-gateway';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import type { GarmentInput } from './outfit.js';
-import { MAX_CANDIDATES, NothingToWearError, runTryOn, type PipelineDeps, type TryOnMode, type TryOnOutcome } from './pipeline.js';
+import type { IdentityLimits, VisionClient } from './identity.js';
+import { AccuracyError, MAX_CANDIDATES, NothingToWearError, runTryOn, type PipelineDeps, type TryOnMode, type TryOnOutcome } from './pipeline.js';
 import { TRY_PAGE } from './try-page.js';
 
 /** Settings shared by both try-on routes. */
@@ -18,7 +19,15 @@ export interface PipelineSettings {
   maxRetries?: number;
   /** 'oneshot' (default): all items in one image call. 'per-item': one call per item. */
   mode?: TryOnMode;
+  /** Identity lock (apps/vision sidecar). When set, no result is shown unless it passes. */
+  vision?: VisionClient | null;
+  identityLimits?: IdentityLimits;
+  /** Refuse unverifiable results (default on when vision is set). */
+  strict?: boolean;
 }
+
+/** What the user sees when no render could be verified. Same text for the app and the try page. */
+export const NOT_ACCURATE_MESSAGE = "We couldn't make a picture of this look that's accurate to you. It didn't count against your try-ons. Try another item or a different photo.";
 
 export interface TryOnDeps extends PipelineSettings {
   /** 'unset' or empty disables the endpoint (fail closed). */
@@ -94,6 +103,9 @@ export function pipelineDeps(s: PipelineSettings & { generator: ImageGenerator }
     maxRetries: s.maxRetries ?? 1,
     mode: s.mode ?? 'oneshot',
     log,
+    ...(s.vision ? { vision: s.vision } : {}),
+    ...(s.identityLimits ? { identityLimits: s.identityLimits } : {}),
+    ...(s.strict !== undefined ? { strict: s.strict } : {}),
   };
 }
 
@@ -112,7 +124,7 @@ export function outcomeBody(r: TryOnOutcome, remainingToday: number) {
   };
 }
 
-export { NothingToWearError };
+export { AccuracyError, NothingToWearError };
 
 export function registerTryOn(app: FastifyInstance, deps: TryOnDeps, limiter: DailyLimiter): void {
 
@@ -145,6 +157,10 @@ export function registerTryOn(app: FastifyInstance, deps: TryOnDeps, limiter: Da
     } catch (err) {
       limiter.giveBack(); // failed renders don't count
       if (err instanceof NothingToWearError) return reply.code(400).send({ error: err.message });
+      if (err instanceof AccuracyError) {
+        req.log.warn({ failures: err.failures, renders: err.renders, costUsd: err.costUsd }, 'try-on refused: not accurate');
+        return reply.code(422).send({ error: NOT_ACCURATE_MESSAGE, code: 'not_accurate' });
+      }
       req.log.error({ err: String(err).slice(0, 300) }, 'try-on failed');
       return reply.code(502).send({ error: 'The image model failed. Please try again in a minute.' });
     }

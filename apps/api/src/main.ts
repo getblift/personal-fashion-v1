@@ -1,6 +1,7 @@
 import { createPool, isDatabaseConfigured } from '@stylist/db';
 import { FluxImageGenerator, managedIdentityTokenProvider, OpenRouterReasoner } from '@stylist/model-gateway';
 import { analyticsFromEnv } from '@stylist/telemetry';
+import { HttpVisionClient, limitsFromEnv } from './identity.js';
 import { googleVerifier } from './auth.js';
 import { AzureBlobStore } from './blob.js';
 import { buildServer } from './server.js';
@@ -26,12 +27,17 @@ const reasoner = llmKey && llmKey !== 'unset'
 // ANALYTICS_DEFAULT=on (dev); everywhere else tracking starts when the user agrees.
 const analytics = analyticsFromEnv(process.env, { warn: (o, m) => console.warn(JSON.stringify({ ...o, msg: m })) });
 const analyticsDefault = process.env.ANALYTICS_DEFAULT === 'on';
+// Identity lock sidecar (apps/vision). Without VISION_URL try-ons run as before (no lock, no refusal).
+const vision = process.env.VISION_URL ? new HttpVisionClient(process.env.VISION_URL) : null;
 const pipeline = {
   generator,
   reasoner,
   check: process.env.TRY_CHECK !== 'off',
   maxRetries: Number(process.env.TRY_MAX_RETRIES ?? 1),
   mode: process.env.TRY_MODE === 'per-item' ? 'per-item' as const : 'oneshot' as const,
+  vision,
+  identityLimits: limitsFromEnv(process.env),
+  strict: vision !== null && process.env.IDENTITY_STRICT !== 'off',
 };
 const app = buildServer({
   pool,

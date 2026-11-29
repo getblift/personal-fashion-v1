@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto';
 import { checkModels, classifyModels, type ImageGenerator, type ImageInput, type Reasoner } from '@stylist/model-gateway';
 import type { Trace } from '@stylist/telemetry';
+import { DEFAULT_LIMITS, judgeIdentity, type IdentityLimits, type IdentityVerdict, type LockReport, type VisionClient } from './identity.js';
 import {
   CHECK_SCHEMA, CHECK_SYSTEM, DECIDE_SCHEMA, DECIDE_SYSTEM, decideUserText, OUTFIT_CHECK_SCHEMA, OUTFIT_CHECK_SYSTEM,
   outfitPrompt, parseAdvice, parseCheck, parseDecisions, parseOutfitCheck, passPrompt, planOutfit, ruleDecision,
@@ -30,6 +31,28 @@ export interface PipelineDeps {
   trace?: Trace;
   /** Saves an image next to the trace and returns where it went; the trace stores that path. */
   media?: (name: string, image: Buffer) => string;
+  /**
+   * Identity lock (apps/vision). When set, the person and product photos are cropped losslessly,
+   * and every render gets the original head pasted back and is measured against the person
+   * (face, skin, height, build, pose) before it can be returned.
+   */
+  vision?: VisionClient;
+  identityLimits?: IdentityLimits;
+  /**
+   * Refuse with AccuracyError instead of returning an image that failed any check, including a
+   * check that could not run. Default: on when vision is set.
+   */
+  strict?: boolean;
+}
+
+/**
+ * No image could be verified as the same person wearing the picked items. The API answers without
+ * an image, and the attempt does not count against the user's allowance.
+ */
+export class AccuracyError extends Error {
+  constructor(readonly failures: string[], readonly renders: number, readonly costUsd: number) {
+    super(`no accurate result: ${failures.join('; ')}`.slice(0, 300));
+  }
 }
 
 /** Time spent in each step, for spotting the slow one. */
@@ -67,6 +90,10 @@ export interface TryOnOutcome {
   decidedBy: Decision['source'];
   /** Model that answered the decision call, when one did. */
   decideModel: string | null;
+  /** Identity measurements of the returned image (null without the vision service). */
+  identity: { verdict: IdentityVerdict; report: LockReport } | null;
+  /** Reference pixels before and after lossless cropping (null without the vision service). */
+  referencePixels: { before: number; after: number } | null;
 }
 
 /** The decision call sees at most this many photos in total, including the shopper's. */
@@ -105,11 +132,35 @@ export async function runTryOn(deps: PipelineDeps, person: Buffer, garmentsIn: G
   const started = Date.now();
   const env = deps.env ?? process.env;
   const mode = deps.mode ?? 'oneshot';
-  const garments = trimCandidates(garmentsIn);
+  let garments = trimCandidates(garmentsIn);
   const profile = ctx.profile ?? null;
   const cost = { usd: 0 };
   const timings: StepTimings = { decideMs: 0, renderMs: 0, checkMs: 0 };
   const trace = deps.trace;
+  const strict = deps.strict ?? Boolean(deps.vision);
+  const limits = deps.identityLimits ?? DEFAULT_LIMITS;
+
+  // 0. Lossless crops: empty space out of the person photo and the product photos. The full-res
+  // person crop is kept for the face lock; the render and the checks get the capped copy.
+  let lockPerson = person;
+  let referencePixels: TryOnOutcome['referencePixels'] = null;
+  if (deps.vision) {
+    const t0 = Date.now();
+    try {
+      const prep = await deps.vision.prepare(person, garments.flatMap((g) => g.images));
+      let k = 0;
+      garments = garments.map((g) => ({ ...g, images: g.images.map(() => prep.garments[k++]!) }));
+      lockPerson = prep.person;
+      person = prep.personRender;
+      const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+      referencePixels = { before: prep.pixels.person[0] + sum(prep.pixels.garments), after: prep.pixels.person[1] + sum(prep.pixels.garments_after) };
+      trace?.span({ name: 'prepare', input: null, output: referencePixels, latencyMs: Date.now() - t0 });
+    } catch (err) {
+      // Cropping only saves money; the lock later decides whether a result may be shown.
+      deps.log?.warn({ err: String(err).slice(0, 200) }, 'lossless crop skipped');
+    }
+  }
+
   // Every image gets a path once; references point to the same paths.
   const paths = new Map<Buffer, string>();
   const save = (name: string, b: Buffer) => { if (!paths.has(b)) paths.set(b, deps.media?.(name, b) ?? name); return paths.get(b)!; };
@@ -218,6 +269,43 @@ export async function runTryOn(deps: PipelineDeps, person: Buffer, garmentsIn: G
   let image: Buffer;
   let renders = 0;
   const reports: PassReport[] = [];
+  let identity: TryOnOutcome['identity'];
+  let lockCount = 0;
+
+  /**
+   * Locks a render to the person and checks it. ok = every identity measurement within tolerance
+   * and (when checking) the vision check confirms the items and finds nothing added or changed.
+   * Strict mode treats a check that could not run as failed: unverified is never shown.
+   */
+  const verify = async (img: Buffer, items: Buffer[]) => {
+    let out = img;
+    let ident: TryOnOutcome['identity'] = null;
+    let unavailable = false;
+    const failures: string[] = [];
+    if (deps.vision) {
+      const t0 = Date.now();
+      try {
+        const r = await deps.vision.lock(lockPerson, img);
+        const verdict = judgeIdentity(r.report, limits);
+        ident = { verdict, report: r.report };
+        if (r.report.locked) out = r.image;
+        failures.push(...verdict.failures.map((f) => `${f.attribute}: ${f.measure}${typeof f.value === 'number' ? ` ${f.value.toFixed(3)}` : ''} (limit ${f.limit})`));
+        const saved = save(`locked-${++lockCount}.jpg`, out);
+        trace?.span({ name: 'identity', input: { render: pathOf(img) }, output: { image: saved, verdict, report: r.report }, latencyMs: Date.now() - t0, extra: { passed: verdict.ok } });
+        deps.log?.info({ traceId: trace?.id, passed: verdict.ok, failures: verdict.failures, faceSim: r.report.face_similarity, skin: r.report.skin_max_de, pose: r.report.pose_offset }, 'try-on identity');
+      } catch (err) {
+        unavailable = true;
+        failures.push('identity check could not run');
+        deps.log?.warn({ err: String(err).slice(0, 200) }, 'identity lock unavailable');
+      }
+      timings.checkMs += Date.now() - t0;
+    }
+    // The vision check costs a model call; skip it when the measurements already failed.
+    const check = checking && failures.length === 0 ? await checkOutfit(deps, env, person, out, items, cost, tracing) : null;
+    if (check && !check.ok) failures.push(check.reason || describeFailure(check));
+    if (checking && failures.length === 0 && check === null && strict) failures.push('outfit check could not run');
+    return { image: out, identity: ident, check, unavailable, ok: failures.length === 0, failures };
+  };
 
   if (mode === 'oneshot') {
     // 2. One image call with every item; 3. check, and regenerate only when the check fails.
@@ -225,17 +313,23 @@ export async function runTryOn(deps: PipelineDeps, person: Buffer, garmentsIn: G
     const promptFor = (retryReason?: string) => outfitPrompt(items, {
       body: advice.body, profile, styling: advice.styling, note: ctx.note, ...(retryReason ? { retryReason } : {}),
     });
-    image = await render(promptFor(), [person, ...chosen], seed, 'oneshot'); renders++;
-    let result = checking ? await checkOutfit(deps, env, person, image, chosen, cost, tracing) : null;
+    let v = await verify(await render(promptFor(), [person, ...chosen], seed, 'oneshot'), chosen); renders++;
+    let result = v.check;
     let retried = false;
-    for (let attempt = 1; result && !result.ok && attempt <= deps.maxRetries; attempt++) {
+    // Retry only while another render could help (not when the lock service itself is down).
+    for (let attempt = 1; !v.ok && !v.unavailable && attempt <= deps.maxRetries; attempt++) {
       retried = true;
-      const reason = result.reason || describeFailure(result);
-      deps.log?.info({ attempt, reason, missing: result.missing }, 'try-on rejected; regenerating');
-      image = await render(promptFor(reason), [person, ...chosen], seed + attempt, `oneshot retry ${attempt}`); renders++;
-      result = await checkOutfit(deps, env, person, image, chosen, cost, tracing);
+      const reason = [v.identity?.verdict.retryHint, result && !result.ok ? result.reason || describeFailure(result) : ''].filter(Boolean).join('; ');
+      deps.log?.info({ attempt, reason, missing: result?.missing ?? [], identity: v.identity?.verdict.failures ?? [], traceId: trace?.id }, 'try-on rejected; regenerating');
+      v = await verify(await render(promptFor(reason), [person, ...chosen], seed + attempt, `oneshot retry ${attempt}`), chosen); renders++;
+      result = v.check;
     }
-    if (result && !result.ok) notes.push(`The picture may not match exactly: ${result.reason || describeFailure(result)}.`);
+    image = v.image;
+    identity = v.identity;
+    if (!v.ok) {
+      if (strict) throw new AccuracyError(v.failures, renders, cost.usd);
+      notes.push(`The picture may not match exactly: ${v.failures.join('; ')}.`);
+    }
     passes.forEach((p, i) => reports.push({
       item: p.index + 1, category: p.decision.category, decidedBy: p.decision.source, retried,
       check: result === null ? 'skipped' : result.missing.includes(i + 1) || !result.samePerson || !result.bodyKept ? 'failed' : 'passed',
@@ -269,7 +363,10 @@ export async function runTryOn(deps: PipelineDeps, person: Buffer, garmentsIn: G
       reports.push({ item: p.index + 1, category: p.decision.category, decidedBy: p.decision.source, check, retried });
       current = step;
     }
-    image = current;
+    const v = await verify(current, chosen);
+    image = v.image;
+    identity = v.identity;
+    if (!v.ok && strict && deps.vision) throw new AccuracyError(v.failures, renders, cost.usd);
   }
 
   return {
@@ -278,7 +375,7 @@ export async function runTryOn(deps: PipelineDeps, person: Buffer, garmentsIn: G
     latencyMs: Date.now() - started,
     advice: advice.verdicts.map((verdict, i) => ({ item: i + 1, verdict })).filter((a) => a.verdict),
     styling: advice.styling,
-    timings, decidedBy, decideModel,
+    timings, decidedBy, decideModel, identity, referencePixels,
   };
 }
 
@@ -295,6 +392,8 @@ function describeFailure(r: OutfitCheck): string {
     r.samePerson ? '' : 'the face or hair changed',
     r.bodyKept ? '' : 'the body shape or height changed',
     r.missing.length ? `item ${r.missing.join(', ')} is missing or wrong` : '',
+    r.featuresKept ? '' : 'a distinctive feature (glasses, beard, jewellery, tattoo, hairstyle) changed',
+    r.added.length ? `do not add ${r.added.join(', ')}` : '',
   ].filter(Boolean).join('; ');
 }
 
