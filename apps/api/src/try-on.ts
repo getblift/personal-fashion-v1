@@ -19,7 +19,7 @@ export interface PipelineSettings {
   maxRetries?: number;
   /** 'oneshot' (default): all items in one image call. 'per-item': one call per item. */
   mode?: TryOnMode;
-  /** Identity lock (apps/vision sidecar). When set, no result is shown unless it passes. */
+  /** Identity check (apps/vision sidecar). When set, no result is shown unless it passes. */
   vision?: VisionClient | null;
   identityLimits?: IdentityLimits;
   /** Refuse unverifiable results (default on when vision is set). */

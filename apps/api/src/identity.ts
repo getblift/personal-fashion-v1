@@ -1,9 +1,10 @@
-// Identity lock: the rule that a try-on never shows the user features that are not theirs.
+// Identity check: the rule that a try-on never shows the user features that are not theirs.
 //
-// The measuring service (apps/vision, a sidecar on localhost) pastes the original head back onto
-// each render, corrects small skin-tone drift, and measures face, skin, build, height and pose
-// against the original photo. This module calls it and applies the tolerances. Anything outside
-// tolerance is refused: the API never returns that image.
+// The measuring service (apps/vision, a sidecar on localhost) compares each raw render with the
+// original photo: face, skin tone per area, height and width relative to the head, joints. It never
+// changes the render. This module applies the tolerances and turns every miss into a precise
+// instruction (what, how much, which way) for the next render. A render outside tolerance is never
+// returned.
 
 export interface PhotoAnalysis {
   problems: string[];
@@ -14,39 +15,34 @@ export interface PhotoAnalysis {
   body: Record<string, number> | null;
 }
 
-export interface LockReport {
-  locked: boolean;
+/** How a render differs from the person's photo. Measured only: the render is never changed. */
+export interface CompareReport {
+  measured: boolean;
   reason?: string;
-  result_faces?: number;
-  final_faces?: number;
-  raw_face_similarity?: number;
-  face_similarity?: number | null;
-  head_scale_ratio?: number | null;
-  skin?: Record<string, { de_before: number; de_after: number; fallback_reference: boolean }>;
-  skin_max_de?: number | null;
-  skin_correction_applied?: boolean;
-  body?: Record<string, { original: number; result: number; rel_diff: number | null }>;
+  render_faces?: number;
+  /** SFace cosine similarity, raw render against the photo. */
+  face_similarity?: number;
+  /** Body sizes relative to the head, render against photo: +0.05 = 5% taller / broader for the same
+   * head. height, shoulders and hips (joints); outline_chest, outline_waist, outline_hips (clothed
+   * outline, so the garment cut counts: reported, not judged). */
+  head_units?: Record<string, number> | null;
+  /** Relative change of the older body-height ratios (reported only). */
+  body?: Record<string, number> | null;
   pose_offset?: number | null;
+  /** Per body area: CIEDE2000 (lightness weighted half) and the Lab direction (dL + = lighter, da + = redder, db + = yellower). */
+  skin?: Record<string, { de: number; dL: number; da: number; db: number; same_area: boolean }>;
+  skin_max_de?: number | null;
   hair_de?: number | null;
-  /** Scale and shift that carried the rendered body onto the original (applied to the image). */
-  body_fit?: { sx: number; sy: number; tx: number; ty: number; residual: number; points_used: number };
-  /** Largest scale correction applied, and how much it changed the aspect ratio. */
-  correction?: number;
-  aspect_change?: number;
-  /** Share of the person's area the corrected render covers. */
-  coverage?: number;
-  /** Where the render's head was relative to the pasted original head, in face widths. */
-  head_offset?: number;
 }
 
 export interface VisionClient {
   analyze(image: Buffer, minFacePx?: number): Promise<PhotoAnalysis>;
   prepare(person: Buffer, garments: Buffer[]): Promise<Prepared>;
-  lock(person: Buffer, result: Buffer): Promise<{ image: Buffer; report: LockReport }>;
+  compare(person: Buffer, render: Buffer): Promise<CompareReport>;
 }
 
 export interface Prepared {
-  /** Person cropped to the body plus a margin, full resolution: used for the face lock. */
+  /** Person cropped to the body plus a margin, full resolution: what renders are measured against. */
   person: Buffer;
   /** Same crop, long side capped for the render reference. */
   personRender: Buffer;
@@ -88,41 +84,34 @@ export class HttpVisionClient implements VisionClient {
     };
   }
 
-  async lock(person: Buffer, result: Buffer) {
-    const r = await this.post<{ image: string; report: LockReport }>('/lock', { person: person.toString('base64'), result: result.toString('base64') });
-    return { image: Buffer.from(r.image, 'base64'), report: r.report };
+  async compare(person: Buffer, render: Buffer): Promise<CompareReport> {
+    const r = await this.post<{ report: CompareReport }>('/compare', { person: person.toString('base64'), render: render.toString('base64') });
+    return r.report;
   }
 }
 
 /**
- * Tolerances, set from a calibration run (scripts/eval-identity.mts on 12 synthetic people x 2 looks,
- * 48 renders, every render checked by eye; see apps/vision/eval/README.md). Re-run it with real,
- * consenting photos before launch and before changing these.
+ * Tolerances on the raw render, set from 90 saved calibration renders (scripts/eval-identity.mts on
+ * 12 synthetic people; see apps/vision/eval/README.md). 24 of the 90 miss at least one; most of
+ * those are the changes seen by eye (bodies 5-10% taller or shorter, darker hands). Re-run with real, consenting photos before launch and before changing these.
  */
 export interface IdentityLimits {
-  /** Face fingerprint similarity after the head is pasted back (it is the user's own face by then). */
+  /** Face fingerprint similarity, raw render. Same person measured 0.81-0.97; different people up to 0.80. */
   faceMin: number;
-  /** Largest skin-tone difference after correction (CIEDE2000, lightness weighted half). */
+  /** Skin tone on the face and hands (CIEDE2000, lightness weighted half). Neck and forearms are only
+   * reported: collars and sleeves shade them and the measure there moved by up to 12 on good renders. */
   skinMaxDe: number;
-  /** Largest remaining change in height measured in head lengths, after the body fit. */
+  /** Body height in head lengths (mask top to soles over face height; precise to about 1%). */
   heightRel: number;
-  /** Largest remaining change in shoulder-to-hip ratio and in shoulder or hip width. */
-  shoulderHipRel: number;
+  /** Shoulder and hip width in face widths. Gross changes only: the pose model places shoulder and hip
+   * joints from the clothes, so a kurti or long sleeves moved them by 8-11% on renders that look right. */
   widthRel: number;
-  /** Mean joint offset after the fit, as a share of body height (internal proportions). */
+  /** Mean joint offset after aligning the bodies, share of body height. */
   poseMax: number;
-  /** Largest scale correction the fit may apply, and largest change of aspect ratio. Beyond these the render is too far off to trust, and garments would look stretched. */
-  correctionMax: number;
-  aspectMax: number;
-  /** Share of the person's area the corrected render must cover. */
-  coverageMin: number;
-  /** How far (in face widths) the render's head may have been from the original head. */
-  headOffsetMax: number;
 }
 
 export const DEFAULT_LIMITS: IdentityLimits = {
-  faceMin: 0.9, skinMaxDe: 4, heightRel: 0.06, shoulderHipRel: 0.07, widthRel: 0.06, poseMax: 0.02,
-  correctionMax: 0.16, aspectMax: 0.16, coverageMin: 0.98, headOffsetMax: 0.3,
+  faceMin: 0.8, skinMaxDe: 5, heightRel: 0.05, widthRel: 0.12, poseMax: 0.02,
 };
 
 export function limitsFromEnv(env: Record<string, string | undefined>): IdentityLimits {
@@ -131,75 +120,81 @@ export function limitsFromEnv(env: Record<string, string | undefined>): Identity
     faceMin: n('IDENTITY_FACE_MIN', DEFAULT_LIMITS.faceMin),
     skinMaxDe: n('IDENTITY_SKIN_MAX_DE', DEFAULT_LIMITS.skinMaxDe),
     heightRel: n('IDENTITY_HEIGHT_REL', DEFAULT_LIMITS.heightRel),
-    shoulderHipRel: n('IDENTITY_SHOULDER_HIP_REL', DEFAULT_LIMITS.shoulderHipRel),
     widthRel: n('IDENTITY_WIDTH_REL', DEFAULT_LIMITS.widthRel),
     poseMax: n('IDENTITY_POSE_MAX', DEFAULT_LIMITS.poseMax),
-    correctionMax: n('IDENTITY_CORRECTION_MAX', DEFAULT_LIMITS.correctionMax),
-    aspectMax: n('IDENTITY_ASPECT_MAX', DEFAULT_LIMITS.aspectMax),
-    coverageMin: n('IDENTITY_COVERAGE_MIN', DEFAULT_LIMITS.coverageMin),
-    headOffsetMax: n('IDENTITY_HEAD_OFFSET_MAX', DEFAULT_LIMITS.headOffsetMax),
   };
 }
 
 export interface IdentityFailure {
-  attribute: 'face' | 'skin' | 'height' | 'build' | 'pose' | 'lock';
+  attribute: 'face' | 'skin' | 'height' | 'build' | 'pose' | 'person';
   measure: string;
   value: number | null;
   limit: number;
+  /** What to tell the image model, with the measured amount and direction. */
+  fix: string;
 }
 
 export interface IdentityVerdict {
   ok: boolean;
   failures: IdentityFailure[];
-  /** Instruction for a re-render that targets what went wrong. */
+  /** Instruction for a re-render that targets exactly what went wrong, with amounts. */
   retryHint: string;
 }
 
-/** Applies the tolerances to a lock report. Missing measurements fail: unverified is not verified. */
-export function judgeIdentity(r: LockReport, limits: IdentityLimits = DEFAULT_LIMITS): IdentityVerdict {
-  const f: IdentityFailure[] = [];
-  if (!r.locked) {
-    f.push({ attribute: 'lock', measure: r.reason ?? 'not locked', value: null, limit: 0 });
-    return { ok: false, failures: f, retryHint: hint(f) };
-  }
-  if (r.final_faces !== 1) f.push({ attribute: 'face', measure: 'faces in result', value: r.final_faces ?? null, limit: 1 });
-  if (!(typeof r.face_similarity === 'number' && r.face_similarity >= limits.faceMin)) {
-    f.push({ attribute: 'face', measure: 'face similarity', value: r.face_similarity ?? null, limit: limits.faceMin });
-  }
-  if (typeof r.skin_max_de === 'number' && r.skin_max_de > limits.skinMaxDe) {
-    f.push({ attribute: 'skin', measure: 'skin tone difference', value: r.skin_max_de, limit: limits.skinMaxDe });
-  }
-  const rel = (k: string) => r.body?.[k]?.rel_diff;
-  const within = (k: string, lim: number, attribute: IdentityFailure['attribute']) => {
-    const v = rel(k);
-    if (typeof v !== 'number' || Math.abs(v) > lim) f.push({ attribute, measure: k, value: v ?? null, limit: lim });
-  };
-  // Torso-to-leg is reported but not judged: long kurtas and wide trousers hide the hip and knee
-  // joints and move it by up to 11% on renders that are right; the joint offset below covers it.
-  within('height_heads', limits.heightRel, 'height');
-  within('shoulder_hip', limits.shoulderHipRel, 'build');
-  within('shoulder_width', limits.widthRel, 'build');
-  within('hip_width', limits.widthRel, 'build');
-  const atMost = (v: number | undefined | null, lim: number, attribute: IdentityFailure['attribute'], measure: string) => {
-    if (typeof v !== 'number' || Math.abs(v) > lim) f.push({ attribute, measure, value: v ?? null, limit: lim });
-  };
-  atMost(r.pose_offset, limits.poseMax, 'pose', 'joint offset');
-  atMost(r.correction, limits.correctionMax, 'height', 'scale correction');
-  atMost(r.aspect_change, limits.aspectMax, 'build', 'aspect change');
-  atMost(r.head_offset, limits.headOffsetMax, 'pose', 'head offset');
-  if (typeof r.coverage !== 'number' || r.coverage < limits.coverageMin) {
-    f.push({ attribute: 'pose', measure: 'coverage', value: r.coverage ?? null, limit: limits.coverageMin });
-  }
-  return { ok: f.length === 0, failures: f, retryHint: hint(f) };
+const pct = (v: number) => `${Math.round(Math.abs(v) * 100)}%`;
+
+function skinDirection(d: { dL: number; da: number; db: number }): string {
+  const parts: string[] = [];
+  if (Math.abs(d.dL) >= 2) parts.push(d.dL < 0 ? 'darker' : 'lighter');
+  if (Math.abs(d.da) >= 2) parts.push(d.da < 0 ? 'less red' : 'redder');
+  if (Math.abs(d.db) >= 2) parts.push(d.db < 0 ? 'less yellow' : 'more yellow');
+  return parts.join(' and ') || 'a different tone';
 }
 
-function hint(f: IdentityFailure[]): string {
-  const a = new Set(f.map((x) => x.attribute));
-  const parts: string[] = [];
-  if (a.has('lock') || a.has('face')) parts.push('keep exactly one person, the person from image 1, facing the camera with the face fully visible');
-  if (a.has('pose')) parts.push('keep the exact pose, framing and position of image 1');
-  if (a.has('height')) parts.push('keep the exact height and body proportions of image 1 (head size, torso and leg length)');
-  if (a.has('build')) parts.push('keep the exact shoulder and hip width and body shape of image 1, do not make the person slimmer or broader');
-  if (a.has('skin')) parts.push('keep the exact skin tone of image 1 on the neck, arms and hands');
-  return parts.join('; ');
+const AREA: Record<string, string> = { face: 'face', hands: 'hands' };
+const WIDTHS: Record<string, string> = { shoulders: 'shoulders', hips: 'hips' };
+
+/** Applies the tolerances. A measurement that could not be taken fails: unverified is not verified. */
+export function judgeIdentity(r: CompareReport, limits: IdentityLimits = DEFAULT_LIMITS): IdentityVerdict {
+  const f: IdentityFailure[] = [];
+  const done = () => ({ ok: f.length === 0, failures: f, retryHint: f.map((x) => x.fix).join(' ') });
+  if (!r.measured) {
+    f.push({ attribute: 'person', measure: r.reason ?? 'not measured', value: r.render_faces ?? null, limit: 1,
+      fix: 'Show exactly one person, the person from the original photo, facing the camera with the whole face and body visible from head to feet.' });
+    return done();
+  }
+  if (!(typeof r.face_similarity === 'number' && r.face_similarity >= limits.faceMin)) {
+    f.push({ attribute: 'face', measure: 'face similarity', value: r.face_similarity ?? null, limit: limits.faceMin,
+      fix: 'The face does not match the original photo: copy the face of the original photo exactly (features, face shape, hair, facial hair, glasses).' });
+  }
+  for (const [area, d] of Object.entries(r.skin ?? {})) {
+    if (!AREA[area] || d.de <= limits.skinMaxDe) continue;
+    f.push({ attribute: 'skin', measure: `skin ${area}`, value: d.de, limit: limits.skinMaxDe,
+      fix: `The skin of the ${AREA[area]} came out ${skinDirection(d)} than in the original photo (colour difference ${d.de.toFixed(1)}): keep the exact skin tone, lighting and brightness of the original photo.` });
+  }
+  if (!r.skin?.face) f.push({ attribute: 'skin', measure: 'skin face', value: null, limit: limits.skinMaxDe, fix: 'Keep the face fully visible and evenly lit as in the original photo.' });
+
+  const u = r.head_units ?? {};
+  const h = u.height;
+  if (typeof h !== 'number') {
+    f.push({ attribute: 'height', measure: 'height', value: null, limit: limits.heightRel, fix: 'Show the whole body from the top of the head to the feet, as in the original photo.' });
+  } else if (Math.abs(h) > limits.heightRel) {
+    f.push({ attribute: 'height', measure: 'height in head lengths', value: h, limit: limits.heightRel,
+      fix: `The body came out ${pct(h)} ${h > 0 ? 'taller' : 'shorter'} relative to the head than in the original photo: keep the head size, body height and leg length of the original photo exactly; do not ${h > 0 ? 'lengthen' : 'shorten'} the body.` });
+  }
+  for (const [k, name] of Object.entries(WIDTHS)) {
+    const v = u[k];
+    if (typeof v !== 'number') {
+      f.push({ attribute: 'build', measure: k, value: null, limit: limits.widthRel, fix: 'Keep the arms relaxed at the sides and the shoulders and hips visible, as in the original photo.' });
+    } else if (Math.abs(v) > limits.widthRel) {
+      f.push({ attribute: 'build', measure: `${k} in face widths`, value: v, limit: limits.widthRel,
+        fix: `The ${name} came out ${pct(v)} ${v > 0 ? 'broader' : 'narrower'} relative to the head than in the original photo: keep the exact ${name} width, weight and body shape of the original photo; do not make the person ${v > 0 ? 'broader' : 'slimmer'}.` });
+    }
+  }
+  const po = r.pose_offset;
+  if (typeof po !== 'number' || po > limits.poseMax) {
+    f.push({ attribute: 'pose', measure: 'joint offset', value: po ?? null, limit: limits.poseMax,
+      fix: 'Keep the exact pose of the original photo: the same position of the shoulders, elbows, hands, hips, knees and feet.' });
+  }
+  return done();
 }

@@ -42,7 +42,7 @@ param extensionOrigin string
 param apiImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 param workerImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 
-@description('Identity-lock sidecar image (apps/vision). Empty: no sidecar, try-ons run without the lock.')
+@description('Identity-check sidecar image (apps/vision). Empty: no sidecar, try-ons run without the check.')
 param visionImage string = ''
 
 @description('Refuse try-ons that fail the identity checks (only with the sidecar).')

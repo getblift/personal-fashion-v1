@@ -183,6 +183,8 @@ const ITEM_WORD: Record<Category, string> = {
  */
 export function outfitPrompt(items: Decision[], ctx: {
   body: BodyCard | null; profile: ShopperProfile | null; styling: string; note: string; retryReason?: string;
+  /** Measured corrections from the identity check (our own text, not model output): sent whole. */
+  corrections?: string[];
 }): string {
   const list = items.map((d, i) => {
     const desc = clean(d.description, 140);
@@ -193,6 +195,7 @@ export function outfitPrompt(items: Decision[], ctx: {
   const note = clean(ctx.note, 200);
   return [
     `Dress the person in image 1 in these items: ${list}.`,
+    ctx.corrections?.length ? `Image 1 is the original photo. Most important, measured on the previous attempt against it: ${ctx.corrections.join(' ')}` : '',
     'Put them on in that order. A new top replaces only the old top, new bottoms replace only the old bottoms, a one-piece replaces both, shoes replace shoes, accessories are added. Jackets, blazers, coats, cardigans and shrugs go OVER the top, which stays visible at the neckline. Clothing the person wears that is not replaced stays exactly as it is.',
     items.some((d) => d.category === 'unknown') ? 'For any item whose type is not given, work out what it is from its image and replace only the matching piece.' : '',
     anyModel ? 'Some item images show a shop model: copy only the item, never that model\'s face, hair, body, skin tone or pose.' : '',
@@ -204,6 +207,23 @@ export function outfitPrompt(items: Decision[], ctx: {
     note ? `Styling note: ${note}.` : '',
     ctx.retryReason ? `A previous attempt was rejected because: ${clean(ctx.retryReason, 160)}. Fix that.` : '',
   ].filter(Boolean).join(' ');
+}
+
+/**
+ * Correction pass: FLUX edits its own render instead of starting over, so what was right (the
+ * items, how they are worn, tucks and folds) stays. Image 1 is the render, image 2 the original
+ * photo (for face, skin and body only), images 3.. the items, so neither the photo's clothes nor
+ * anything else can leak in. Calibration: fixed skin and height misses a fresh render did not.
+ */
+export function correctionPrompt(items: Decision[], corrections: string[]): string {
+  const list = items.map((d, i) => `image ${i + 3}: ${ITEM_WORD[d.category]}`).join('; ');
+  return [
+    'Edit image 1, a try-on photo. Image 2 is the original photo of the same person: use it only for their true face, skin tone and body, never for clothes, shoes or jewellery.',
+    `The clothing items worn in image 1 are ${list}; they stay exactly as worn in image 1.`,
+    `Correct only this, measured against the original photo: ${corrections.join(' ')}`,
+    'Keep the clothes of image 1 exactly, including how they are worn (tucks, folds, fit), and the pose, framing and background. Footwear as in image 2 unless footwear is one of the items.',
+    'Add nothing that is neither on the person in image 2 nor one of the items: no belts, watches, jewellery, bags, hats, glasses, tattoos or make-up. Full-length, photorealistic.',
+  ].join(' ');
 }
 
 // ---------- decision step ----------

@@ -3,7 +3,7 @@
   GET  /health
   POST /analyze  {"image": b64, "min_face_px"?: int}           -> photo problems and measurements
   POST /prepare  {"person": b64, "garments": [b64]}             -> lossless crops for the render
-  POST /lock     {"person": b64, "result": b64}                 -> {"image": b64, "report": {...}}
+  POST /compare  {"person": b64, "render": b64}                 -> {"report": {...}} (images unchanged)
 
 Standard library only (no web framework), so the container stays small. Images travel as base64
 JPEG/PNG. Requests are limited to 40 MB.
@@ -57,7 +57,7 @@ def _cap(img, side: int):
 
 
 def handle_prepare(models: M.Models, body: dict) -> dict:
-    """Crops away empty space. The full-resolution person crop is kept for the face lock; the
+    """Crops away empty space. The full-resolution person crop is kept to measure renders against; the
     render gets copies capped at render_side (the same cap the app used before), so no item loses
     detail compared with today."""
     side = int(body.get('render_side', 1024))
@@ -75,12 +75,11 @@ def handle_prepare(models: M.Models, body: dict) -> dict:
     }
 
 
-def handle_lock(models: M.Models, body: dict) -> dict:
-    out, report = M.lock(models, _img(body.get('person')), _img(body.get('result')))
-    return {'image': _b64(M.encode(out, 93)), 'report': report}
+def handle_compare(models: M.Models, body: dict) -> dict:
+    return {'report': M.compare(models, _img(body.get('person')), _img(body.get('render')))}
 
 
-ROUTES = {'/analyze': handle_analyze, '/prepare': handle_prepare, '/lock': handle_lock}
+ROUTES = {'/analyze': handle_analyze, '/prepare': handle_prepare, '/compare': handle_compare}
 
 
 def make_handler(models: M.Models):

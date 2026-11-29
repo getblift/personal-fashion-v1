@@ -1,9 +1,9 @@
-"""Measures a person in a photo and locks a try-on result to the original person.
+"""Measures a person in a photo and how a try-on render differs from them.
 
 The rule this module serves: a try-on result must never show the user features that are not theirs.
-So it measures what must not change (face, skin tone, build, height in head-lengths, pose, hair) on
-the original photo and on the result, pastes the original head back onto the result, corrects small
-skin-tone drift, and reports every measurement so the API can refuse anything outside tolerance.
+It never edits a render (edits looked worse than the render itself). It measures what must not
+change (face, skin tone, height and width relative to the head, joints, hair) so the API can tell
+FLUX precisely what to fix, and refuse what it can't get right.
 
 Models (all run on the CPU, all licensed for commercial use):
   YuNet face detector (MIT), SFace face embedding (Apache-2.0),
@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 import cv2 as cv
 import numpy as np
 
-from .colour import delta_e00, from_lab, to_lab
+from .colour import delta_e00, to_lab
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'vendor'))
 from mp_persondet import MPPersonDet  # noqa: E402
@@ -267,177 +267,91 @@ def hair_lab(img: np.ndarray, a: Analysis) -> np.ndarray | None:
     return np.median(to_lab(patch), axis=0) if len(patch) > 20 else None
 
 
-# ---------- lock the result to the person ----------
+# ---------- compare a render with the person ----------
 
-def _head_mask(a: Analysis) -> np.ndarray:
-    """Head and hair of the original, down to the chin, feathered."""
-    fx, fy, fw, fh = a.face.box
-    shape = (a.size[1], a.size[0])
-    m = np.zeros(shape, np.uint8)
-    top = a.head_top if a.head_top is not None else fy - 0.3 * fh
-    cy = (top + fy + fh * 1.02) / 2
-    cv.ellipse(m, (int(fx + fw / 2), int(cy)), (int(fw * 0.72), int((fy + fh * 1.02 - top) / 2 + fh * 0.05)), 0, 0, 360, 255, -1)
-    if a.mask is not None:
-        m &= cv.dilate(a.mask, np.ones((5, 5), np.uint8))
-    return m
+def head_units(a: Analysis) -> dict[str, float] | None:
+    """Body sizes in head units: what a viewer compares when a body looks taller or broader.
 
-
-REG_POINTS = [L_SH, R_SH, L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANK, R_ANK, L_HEEL, R_HEEL]
-
-
-def _anchor_points(a: Analysis, idx: list[int]) -> np.ndarray:
-    """Joint positions plus the top of the head and the soles, which fix height."""
-    L = a.landmarks
-    pts = [L[i, :2] for i in idx]
-    pts.append(np.array([L[NOSE, 0], a.head_top]))
-    pts.append(np.array([(L[L_ANK, 0] + L[R_ANK, 0]) / 2, a.feet_y]))
-    return np.array(pts, np.float64)
-
-
-def fit_body(a: Analysis, b: Analysis) -> dict | None:
-    """Scale x, scale y and shift that carry the rendered body (b) onto the original body (a).
-
-    Axis-aligned on purpose (no rotation or shear): people stand upright in both photos, and a
-    separate x and y scale is what undoes the usual render drift (taller, slimmer, bigger).
-    Robust: refits once without points whose error is far above the median (joints hidden by loose
-    clothes are the usual outliers).
+    Height is mask top to soles over face height; widths are over face width (YuNet's face box is
+    stable to about 1% between a photo and a good render). Joint widths come from the pose model
+    (noisy by a few percent); outline widths from the person mask (pixel-exact, but clothing counts).
     """
-    if a.landmarks is None or b.landmarks is None or a.head_top is None or b.head_top is None:
+    if a.landmarks is None or a.height_px is None or a.face is None:
         return None
-    idx = [i for i in REG_POINTS if min(a.landmarks[i, 2], b.landmarks[i, 2]) > 0.5]
-    if len(idx) < 6:
-        return None
-    pa, pb = _anchor_points(a, idx), _anchor_points(b, idx)
-    keep = np.ones(len(pa), bool)
-    for _ in range(2):
-        sx, tx = np.polyfit(pb[keep, 0], pa[keep, 0], 1)
-        sy, ty = np.polyfit(pb[keep, 1], pa[keep, 1], 1)
-        err = np.hypot(sx * pb[:, 0] + tx - pa[:, 0], sy * pb[:, 1] + ty - pa[:, 1])
-        keep = err <= max(3 * np.median(err), 2.0)
-        keep[-2:] = True  # head top and soles always count: they define height
-    return {'sx': float(sx), 'sy': float(sy), 'tx': float(tx), 'ty': float(ty),
-            'residual': float(np.mean(err[keep]) / a.height_px), 'points_used': int(keep.sum())}
+    L, fw, fh = a.landmarks, float(a.face.box[2]), float(a.face.box[3])
+    sh_y, hip_y = (L[L_SH, 1] + L[R_SH, 1]) / 2, (L[L_HIP, 1] + L[R_HIP, 1]) / 2
+    return {
+        'height': a.height_px / fh,
+        'shoulders': _dist(L, L_SH, R_SH) / fw,
+        'hips': _dist(L, L_HIP, R_HIP) / fw,
+        'outline_chest': _silhouette_width(a, sh_y + (hip_y - sh_y) * 0.3) / fw,
+        'outline_waist': _silhouette_width(a, sh_y + (hip_y - sh_y) * 0.7) / fw,
+        'outline_hips': _silhouette_width(a, hip_y) / fw,
+    }
 
 
-def lock(m: Models, person_img: np.ndarray, result_img: np.ndarray, correct_max_de: float = 12.0) -> tuple[np.ndarray, dict]:
-    """Locks a render to the person: their frame, height, proportions and head, then measures the rest.
+def compare(m: Models, person_img: np.ndarray, render_img: np.ndarray) -> dict:
+    """Measures how a render differs from the person's photo. Never changes either image.
 
-    1. Fit the rendered body onto the original body (x/y scale and shift) and warp the render into
-       the original's frame: height, head-to-body ratio and framing become the person's own.
-    2. Paste the original head (face and hair) back in place.
-    3. Correct small skin-tone drift on the visible body skin.
-    4. Measure what is left: joint offsets, proportions, skin, head placement, and how large the
-       correction had to be. The API refuses anything outside tolerance.
+    Every number is a direction FLUX can act on: proportions relative to the head (height, width),
+    joint positions, skin tone per body area (lighter / darker / redder / yellower), face match.
     """
-    rh, rw = result_img.shape[:2]
-    if person_img.shape[0] > rh * 1.1:  # work at the render's scale: a 4K face over a 1K body looks pasted
-        k = rh / person_img.shape[0]
-        person_img = cv.resize(person_img, (round(person_img.shape[1] * k), rh), interpolation=cv.INTER_AREA)
-    ph, pw = person_img.shape[:2]
     a = analyze(m, person_img)
-    b = analyze(m, result_img)
-    report: dict = {'locked': False, 'result_faces': len(b.faces), 'result_people': b.people}
+    b = analyze(m, render_img)
+    rep: dict = {'measured': False, 'render_faces': len(b.faces)}
     if a.face is None or a.landmarks is None or a.height_px is None:
-        report['reason'] = 'face or body not found in the original'
-        return result_img, report
-    if b.face is None or len(b.faces) != 1 or b.landmarks is None or b.people != 1:
-        report['reason'] = 'the result does not show exactly one person with one face'
-        return result_img, report
-    if b.face.embedding is not None:
-        report['raw_face_similarity'] = float(np.dot(a.face.embedding, b.face.embedding))
+        rep['reason'] = 'face or body not found in the original'
+        return rep
+    if b.face is None or len(b.faces) != 1 or b.landmarks is None or b.height_px is None:
+        rep['reason'] = 'the render does not show exactly one person with a visible face'
+        return rep
+    rep['measured'] = True
+    rep['face_similarity'] = float(np.dot(a.face.embedding, b.face.embedding))
 
-    fit = fit_body(a, b)
-    if fit is None:
-        report['reason'] = 'body not clearly visible in the result'
-        return result_img, report
-    report['body_fit'] = {k: round(v, 4) for k, v in fit.items()}
-    report['correction'] = round(max(abs(fit['sx'] - 1), abs(fit['sy'] - 1)), 4)
-    report['aspect_change'] = round(fit['sx'] / fit['sy'] - 1, 4)
-    W = np.array([[fit['sx'], 0, fit['tx']], [0, fit['sy'], fit['ty']]], np.float64)
-    warped = cv.warpAffine(result_img, W, (pw, ph), flags=cv.INTER_CUBIC, borderMode=cv.BORDER_REPLICATE)
-    covered = cv.warpAffine(np.full((rh, rw), 255, np.uint8), W, (pw, ph), flags=cv.INTER_NEAREST)
-    person_area = a.mask if a.mask is not None else np.full((ph, pw), 255, np.uint8)
-    report['coverage'] = round(float((covered[person_area > 0] > 0).mean()), 4)
+    # Sizes relative to the head, render against photo: +0.05 = 5% taller / broader for the same head.
+    ua, ub = head_units(a), head_units(b)
+    rep['head_units'] = {k: round(ub[k] / ua[k] - 1, 4) for k in ua if ua[k]} if ua and ub else None
+    ma, mb = body_metrics(a), body_metrics(b)
+    rep['body'] = {k: round(mb[k] / ma[k] - 1, 4) for k in ma if ma[k]} if ma and mb else None
+    rep['pose_offset'] = _pose_offset(a, b)
 
-    # Head: where the render's head landed after the fit, relative to the original head.
-    b2 = analyze(m, warped, embed=False)
-    if b2.face is not None:
-        report['head_offset'] = round(float(np.hypot(*(b2.face.box[:2] + b2.face.box[2:] / 2 - a.face.box[:2] - a.face.box[2:] / 2)) / a.face.box[2]), 4)
-        report['head_scale_ratio'] = round(float(b2.face.box[2] / a.face.box[2]), 4)
-    mask = _head_mask(a)
-    if b2.face is not None and b2.head_top is not None:
-        # The render's own head may be larger or offset after the fit; anything of it left outside
-        # the pasted head shows as a ghost (seen: a second braid outline and doubled earrings).
-        # Above the original chin the original photo shows only head and background, so the pasted
-        # area grows to cover the render's head there too, without touching the new clothes below.
-        fx, fy, fw, fh = a.face.box
-        chin = int(fy + fh * 1.02)
-        render_head = _head_mask(b2) if b2.mask is not None else np.zeros_like(mask)
-        grow = max(3, int(fw * 0.12)) | 1
-        render_head = cv.dilate(render_head, np.ones((grow, grow), np.uint8))
-        render_head[chin:] = 0
-        report['head_cover_px'] = int(((render_head > 0) & (mask == 0)).sum())
-        mask = mask | render_head
-    feather = max(3, int(a.face.box[2] * 0.12)) | 1
-    alpha = cv.GaussianBlur(mask, (feather, feather), 0).astype(np.float32)[..., None] / 255.0
-    out = (person_img.astype(np.float32) * alpha + warped.astype(np.float32) * (1 - alpha)).astype(np.uint8)
-    report['locked'] = True
-    b = b2 if b2.landmarks is not None else b
-    if b.face is None:
-        b.faces = [a.face]  # regions below need a face position; the pasted head is at a's place
-
-    # Skin: each body region visible in the result is compared with the same region of the original
-    # (or, if the original doesn't show it, with the original's other skin, then the face). Lightness
-    # counts half (kL=2): shading moves lightness, skin tone lives in hue and chroma. Small drift is
-    # corrected region by region; a correction that doesn't help is undone.
+    # Skin: same body area in both photos when visible in both, else the original's other skin.
     cheek_a = _cheek_lab(person_img, a.face)
-    regions_a, regions_b = skin_regions(a), skin_regions(b)
     orig = {}
-    for name, reg in regions_a.items():
+    for name, reg in skin_regions(a).items():
         s_ = skin_samples(person_img, a, reg, cheek_a)
         if len(s_) > 30:
             orig[name] = np.median(s_, axis=0)
     fallback = np.median(list(orig.values()), axis=0) if orig else cheek_a
+    def face_area(img_: np.ndarray, f) -> np.ndarray:
+        mask = np.zeros(img_.shape[:2], np.uint8)
+        fx, fy, fw, fh = f.box
+        cv.ellipse(mask, (int(fx + fw / 2), int(fy + fh / 2)), (int(fw * 0.4), int(fh * 0.45)), 0, 0, 360, 255, -1)
+        return mask
+
+    fs = skin_samples(person_img, a, face_area(person_img, a.face), cheek_a)
+    if len(fs) > 30:
+        orig['face'] = np.median(fs, axis=0)
+    areas = dict(skin_regions(b))
+    areas['face'] = face_area(render_img, b.face)
     skin = {}
-    for name, reg_b in regions_b.items():
-        s_ = skin_samples(out, b, reg_b, cheek_a)
+    # Each photo's skin pixels are picked by closeness to its own cheek colour: picking the render's
+    # by the original's cheek would keep only pixels near the old tone and hide a real shift.
+    cheek_b = _cheek_lab(render_img, b.face)
+    for name, reg in areas.items():
+        ref = orig.get(name, fallback)
+        s_ = skin_samples(render_img, b, reg, cheek_b)
         if len(s_) <= 30:
             continue
-        ref = orig.get(name, fallback)
         res = np.median(s_, axis=0)
-        de = delta_e00(ref, res, kL=2.0)
-        entry = {'de_before': de, 'de_after': de, 'fallback_reference': name not in orig, 'corrected': False}
-        if 1.0 < de <= correct_max_de:
-            region = cv.dilate(reg_b, np.ones((int(b.face.box[2] * 0.25) | 1,) * 2, np.uint8))
-            if b.mask is not None:
-                region &= b.mask
-            lab = to_lab(out)
-            sel = (region > 0) & (np.linalg.norm(lab - res, axis=-1) < 25) & (mask < 128)
-            soft = cv.GaussianBlur(sel.astype(np.float32), (feather, feather), 0)[..., None]
-            candidate = from_lab(lab + (ref - res) * soft)
-            s2 = skin_samples(candidate, b, reg_b, cheek_a)
-            de2 = delta_e00(ref, np.median(s2, axis=0), kL=2.0) if len(s2) > 30 else de
-            if de2 < de:
-                out = candidate
-                entry.update(de_after=de2, corrected=True)
-        skin[name] = entry
-    report['skin_correction_applied'] = any(v['corrected'] for v in skin.values())
-    report['skin'] = {k: {'de_before': round(v['de_before'], 2), 'de_after': round(v['de_after'], 2),
-                          'fallback_reference': v['fallback_reference'], 'corrected': v['corrected']} for k, v in skin.items()}
-    report['skin_max_de'] = max((v['de_after'] for v in skin.values()), default=None)
-
-    # Everything else is measured on the final image.
-    c = analyze(m, out)
-    report['final_faces'] = len(c.faces)
-    report['face_similarity'] = float(np.dot(a.face.embedding, c.face.embedding)) if c.face is not None and c.face.embedding is not None else None
-    ma, mc = body_metrics(a), body_metrics(c)
-    if ma and mc:
-        report['body'] = {k: {'original': round(ma[k], 4), 'result': round(mc[k], 4),
-                              'rel_diff': round(mc[k] / ma[k] - 1, 4) if ma[k] else None} for k in ma}
-    report['pose_offset'] = _pose_offset(a, c)
-    ha, hc = hair_lab(person_img, a), hair_lab(out, c)
-    report['hair_de'] = round(delta_e00(ha, hc), 2) if ha is not None and hc is not None else None
-    return out, report
+        d = res - ref
+        skin[name] = {'de': round(delta_e00(ref, res, kL=2.0), 2), 'dL': round(float(d[0]), 1),
+                      'da': round(float(d[1]), 1), 'db': round(float(d[2]), 1), 'same_area': name in orig}
+    rep['skin'] = skin
+    rep['skin_max_de'] = max((v['de'] for v in skin.values()), default=None)
+    ha, hb = hair_lab(person_img, a), hair_lab(render_img, b)
+    rep['hair_de'] = round(delta_e00(ha, hb, kL=2.0), 2) if ha is not None and hb is not None else None
+    return rep
 
 
 def _pose_offset(a: Analysis, c: Analysis) -> float | None:

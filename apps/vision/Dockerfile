@@ -1,4 +1,4 @@
-# Identity-lock measuring service: a sidecar in the API container app, reachable on localhost:8090.
+# Identity-check measuring service: a sidecar in the API container app, reachable on localhost:8090.
 # Build from the repository root:  docker build -f apps/vision/Dockerfile -t stylist-vision .
 # Base image: our registry copy in CI (base/python:3.13-slim), Docker Hub elsewhere.
 ARG BASE_IMAGE=python:3.13-slim

@@ -1,50 +1,77 @@
-# Identity lock: calibration
+# Identity check: calibration
 
 The rule: a try-on never shows the user features that are not theirs (face, skin tone, height,
-build, distinctive features, things they didn't pick). `apps/vision` enforces the parts that can be
+build, distinctive features, things they didn't pick). `apps/vision` measures the parts that can be
 measured; the vision-model check in the API covers the rest (added items, changed features).
 
-## How a render is locked (apps/vision/stylist_vision/measure.py `lock`)
+**Renders are never edited.** An earlier version warped renders onto the original body, pasted the
+original head back and corrected skin. It looked worse than FLUX's own render (body fat shifted,
+tucks and drape broke), so it was removed. Now a miss goes back to FLUX with what was measured.
 
-1. **Body fit.** The rendered body is carried onto the original body with an x scale, a y scale and
-   a shift, fitted on shoulders, hips, knees, ankles, heels, the top of the head and the soles. The
-   render is warped into the original photo's frame. Height, head-to-body ratio and framing become
-   the person's own. Calibration showed FLUX.2-pro changes these often (up to 11% taller, wider or
-   slimmer) in renders that look right at thumbnail size.
-2. **Head paste.** The original head and hair are blended back in place. Where the render's head was
-   larger, the pasted area also covers it above the chin (otherwise a ghost outline shows).
-3. **Skin.** Neck, hands and forearms are compared with the same areas of the original (CIEDE2000,
-   lightness weighted half because shading moves lightness). Small drift is corrected per area; a
-   correction that doesn't help is undone.
-4. **Measure** what remains and let the API judge it (`apps/api/src/identity.ts`).
+## How a render is checked (apps/vision/stylist_vision/measure.py `compare`)
 
-## Calibration run 1 (29 Nov 2026)
+Each raw render is compared with the original photo (the full-resolution crop):
+
+- **Height in head lengths**: person-mask top to soles over face height. Precise to about 1%.
+- **Shoulder and hip width in face widths** (pose joints). Noisy: the pose model places joints from
+  the clothes, so a kurti or long sleeves moved them 8-11% on renders that look right.
+- **Outline width** at chest, waist and hips in face widths (person mask, clothing included):
+  reported only, because the garment's cut changes it.
+- **Skin tone** per area (face, hands, neck, forearms), CIEDE2000 with lightness weighted half, and
+  the direction (darker / lighter / redder / yellower). Each photo's skin pixels are picked by
+  closeness to its own cheek colour. Face and hands are judged; neck and forearms only reported
+  (collars and sleeves shade them).
+- **Face similarity** (SFace) and **joint offset** after aligning the bodies.
+
+`apps/api/src/identity.ts` judges the report and writes each miss as an instruction with the amount
+and direction ("The body came out 9% taller relative to the head than in the original photo: ...;
+do not lengthen the body.").
+
+## What happens on a miss (apps/api/src/pipeline.ts)
+
+1. First retry: a fresh render from the original photo, with the measured corrections in full,
+   right after the first sentence of the prompt.
+2. Second retry (only with `TRY_MAX_RETRIES=2`): when only measurements still fail, FLUX corrects
+   its own render (references: the render, the original photo, the items). The item photos must be
+   included: without them FLUX put the person's old clothes back.
+3. Still failing: refused (422 not_accurate), the try-on is given back.
+
+## Calibration (29 Nov 2026)
 
 12 synthetic people (generated with FLUX.2-pro: deep to fair skin, slim to plus-size, short to tall,
-turban, beard, glasses, bindi, nose stud, tattoo) x 2 looks each, 24 try-ons, 48 renders, every
-render checked by eye. Synthetic on purpose: no real person's biometric data was processed.
+turban, beard, glasses, bindi, nose stud, tattoo) x 2 looks, 90 saved renders across three runs.
+Synthetic on purpose: no real person's biometric data was processed.
 
-| Measure (after the body fit) | median | p90 | max | limit |
+| Measure on the raw render | median | p90 | max | limit |
 |---|---|---|---|---|
-| Height in head lengths, change | 1.1% | 3.8% | 4.7% | 6% |
-| Shoulder-to-hip ratio, change | 1.4% | 2.4% | 5.7% | 7% |
-| Shoulder / hip width, change | 1.4% | 4.0% | 4.9% | 6% |
-| Joint offset (share of height) | 0.6% | 0.8% | 1.6% | 2% |
-| Scale correction applied | 2.6% | 9.5% | 14.1% | 16% |
-| Skin difference (ΔE00, kL=2) | 1.7 | 2.9 | 4.4 | 4.0 |
-| Face similarity after paste | 0.986 | | min 0.954 | ≥ 0.9 |
+| Height in head lengths, change | 2.0% | 5.6% | 9.9% | 5% |
+| Shoulder width (face widths), change | 2.6% | 5.9% | 9.8% | 12% |
+| Hip width (face widths), change | 2.4% | 6.1% | 10.7% | 12% |
+| Skin, face (ΔE00, kL=2) | 2.1 | 3.5 | 6.3 | 5 |
+| Skin, hands | 3.2 | 5.0 | 6.8 | 5 |
+| Joint offset (share of height) | 0.6% | 1.0% | 1.6% | 2% |
+| Face similarity | 0.91 | | min 0.81 | ≥ 0.80 |
 
-Torso-to-leg ratio is reported but not judged: long kurtas and wide trousers hide the hip and knee
-joints and move it by up to 11% on correct renders.
+24 of 90 renders miss at least one limit; by eye those are the bodies 5-10% taller or shorter and
+the visibly darker skin. Renders run about 2.5 ΔE darker overall (backgrounds too), so part of the
+skin shift is FLUX's exposure.
+
+Retry experiment, 9 renders that missed (old limits), check off:
+
+| Retry | fixed | notes |
+|---|---|---|
+| Fresh render, corrections truncated to 160 characters (bug) | 2 of 9 | |
+| Fresh render, corrections in full and up front | 4 of 6 still failing under the new limits | height 8.9% → ok; 9.4% → 5.1%; skin 6.3 stuck |
+| FLUX corrects its render (render, photo) | 1 of 2 | the other put the old trousers and shoes back |
+| FLUX corrects its render (render, photo, items) | 2 of 2 alone, 2 of 6 in the pipeline | sometimes barely changes the render |
 
 Findings that shaped the design:
-- **SFace cannot prove identity on its own**: different synthetic people scored up to 0.80 (its
-  usual same-person threshold is about 0.36). The face guarantee comes from pasting the original
-  head; the score only confirms the paste.
-- **Accessories and shoes were the main unrelated features**: belts on nearly every shirt + chinos
-  render, bangles and earrings on kurtis, sneakers swapped for formal shoes or flats. Body
-  measurements can't see these; the render prompt now forbids additions and the vision check refuses
-  them (`added`, `features_kept`).
+- **SFace cannot prove identity on its own**: different synthetic people scored up to 0.80. It
+  catches a different face, not a slightly changed one; the vision check covers that.
+- **Belly and weight**: front-view measurements did not catch a flattened belly (p03) that is
+  visible by eye. The vision check's `body_kept` is the guard there.
+- **Accessories and shoes** were the main unrelated features (belts, bangles, earrings, swapped
+  shoes). Measurements can't see these; the prompt forbids them and the vision check refuses them.
 - Azure's content filter blocks prompts containing the word "jeans" for text-to-image (seen while
   making the test set; try-on prompts with jeans titles rendered fine).
 

@@ -59,38 +59,45 @@ class MeasureTests(unittest.TestCase):
         blank = np.full_like(PERSON, 230)
         self.assertTrue({'no_person', 'no_face'} & set(M.photo_problems(M.analyze(self.m, blank))))
 
-    def test_lock_on_identical_images_reports_no_change(self):
-        out, r = M.lock(self.m, PERSON, PERSON.copy())
-        self.assertTrue(r['locked'])
+    def test_compare_identical_images_reports_no_change(self):
+        r = M.compare(self.m, PERSON, PERSON.copy())
+        self.assertTrue(r['measured'])
         self.assertGreater(r['face_similarity'], 0.99)
         self.assertLess(r['skin_max_de'], 0.5)
         self.assertLess(r['pose_offset'], 0.002)
+        for k, v in r['head_units'].items():
+            self.assertLess(abs(v), 0.01, k)
         for k, v in r['body'].items():
-            if k != 'silhouette_waist':
-                self.assertLess(abs(v['rel_diff']), 0.01, k)
+            self.assertLess(abs(v), 0.01, k)
 
-    def test_lock_restores_the_face_and_corrects_small_skin_drift(self):
+    def test_compare_never_changes_the_images(self):
+        person, render = PERSON.copy(), PERSON.copy()
+        M.compare(self.m, person, render)
+        self.assertTrue(np.array_equal(person, PERSON) and np.array_equal(render, PERSON))
+
+    def test_compare_measures_a_stretched_body_and_darker_skin_with_direction(self):
+        # A "render" whose body below the chin is 8% longer (the head unchanged, as FLUX does it)
+        # and whose skin is 6 units darker everywhere.
         a = M.analyze(self.m, PERSON)
-        # A "render" whose face is blurred away and whose skin is slightly lighter everywhere.
-        fake = PERSON.copy()
-        x, y, w, h = (int(v) for v in a.face.box)
-        fake[y:y + h, x:x + w] = cv.GaussianBlur(fake[y:y + h, x:x + w], (31, 31), 0)
-        lab = to_lab(fake)
-        lab[..., 0] += 4
-        fake = from_lab(lab)
-        out, r = M.lock(self.m, PERSON, fake)
-        self.assertTrue(r['locked'])
-        self.assertGreater(r['face_similarity'], 0.9)        # the original face is back
-        self.assertTrue(r['skin_correction_applied'])
-        self.assertLess(r['skin_max_de'], max(v['de_before'] for v in r['skin'].values()))
+        chin = int(a.face.box[1] + a.face.box[3] * 1.05)
+        h, w = PERSON.shape[:2]
+        body = cv.resize(PERSON[chin:], (w, int((h - chin) * 1.08)), interpolation=cv.INTER_LINEAR)
+        tall = np.vstack([PERSON[:chin], body])
+        lab = to_lab(tall)
+        lab[..., 0] -= 6
+        r = M.compare(self.m, PERSON, from_lab(lab))
+        self.assertTrue(r['measured'])
+        self.assertGreater(r['head_units']['height'], 0.05)  # 6.9% by construction
+        self.assertLess(abs(r['head_units']['outline_chest']), 0.03)  # width untouched
+        self.assertLess(r['skin']['face']['dL'], -3)
 
-    def test_lock_refuses_when_result_has_no_face(self):
+    def test_compare_reports_a_render_without_a_face(self):
         a = M.analyze(self.m, PERSON)
         x, y, w, h = (int(v) for v in a.face.box)
         faceless = PERSON.copy()
         faceless[max(0, y - h):y + 2 * h, max(0, x - w):x + 2 * w] = 230
-        _, r = M.lock(self.m, PERSON, faceless)
-        self.assertFalse(r['locked'])
+        r = M.compare(self.m, PERSON, faceless)
+        self.assertFalse(r['measured'])
 
     def test_trim_garment_keeps_resolution_and_drops_border(self):
         canvas = np.full((1000, 1000, 3), 250, np.uint8)
@@ -136,9 +143,10 @@ class ServerTests(unittest.TestCase):
         code, p = self.post('/prepare', {'person': jpg, 'garments': [jpg]})
         self.assertEqual(code, 200)
         self.assertLessEqual(p['pixels']['person'][1], p['pixels']['person'][0])
-        code, lk = self.post('/lock', {'person': jpg, 'result': jpg})
+        code, c = self.post('/compare', {'person': jpg, 'render': jpg})
         self.assertEqual(code, 200)
-        self.assertTrue(lk['report']['locked'])
+        self.assertTrue(c['report']['measured'])
+        self.assertNotIn('image', c)
         self.assertEqual(self.post('/analyze', {'image': ''})[0], 400)
         self.assertEqual(self.post('/nope', {})[0], 404)
 

@@ -27,7 +27,7 @@ const reasoner = llmKey && llmKey !== 'unset'
 // ANALYTICS_DEFAULT=on (dev); everywhere else tracking starts when the user agrees.
 const analytics = analyticsFromEnv(process.env, { warn: (o, m) => console.warn(JSON.stringify({ ...o, msg: m })) });
 const analyticsDefault = process.env.ANALYTICS_DEFAULT === 'on';
-// Identity lock sidecar (apps/vision). Without VISION_URL try-ons run as before (no lock, no refusal).
+// Identity check sidecar (apps/vision). Without VISION_URL try-ons run as before (no measuring, no refusal).
 const vision = process.env.VISION_URL ? new HttpVisionClient(process.env.VISION_URL) : null;
 const pipeline = {
   generator,

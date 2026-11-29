@@ -1,4 +1,4 @@
-// Calibration run for the identity lock: real try-ons on a folder of test people, every render and
+// Calibration run for the identity check: real try-ons on a folder of test people, every render and
 // every measurement saved, so the tolerances in apps/api/src/identity.ts can be set from data.
 //
 //   VISION_URL=http://127.0.0.1:8090 FOUNDRY_ENDPOINT=https://<resource>.cognitiveservices.azure.com/ \
