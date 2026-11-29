@@ -185,6 +185,8 @@ export function outfitPrompt(items: Decision[], ctx: {
   body: BodyCard | null; profile: ShopperProfile | null; styling: string; note: string; retryReason?: string;
   /** Measured corrections from the identity check (our own text, not model output): sent whole. */
   corrections?: string[];
+  /** The previous attempt is the last image: its clothes and styling are kept, nothing else. */
+  previousAttempt?: boolean;
 }): string {
   const list = items.map((d, i) => {
     const desc = clean(d.description, 140);
@@ -196,6 +198,9 @@ export function outfitPrompt(items: Decision[], ctx: {
   return [
     `Dress the person in image 1 in these items: ${list}.`,
     ctx.corrections?.length ? `Image 1 is the original photo. Most important, measured on the previous attempt against it: ${ctx.corrections.join(' ')}` : '',
+    ctx.previousAttempt
+      ? `Image ${items.length + 2} is the previous attempt. Dress the person exactly as there: the same items worn the same way (tucked or untucked, fit, length, drape, folds, colour and fabric). Take nothing else from it: the face, skin tone, height and body come only from image 1.`
+      : '',
     'Put them on in that order. A new top replaces only the old top, new bottoms replace only the old bottoms, a one-piece replaces both, shoes replace shoes, accessories are added. Jackets, blazers, coats, cardigans and shrugs go OVER the top, which stays visible at the neckline. Clothing the person wears that is not replaced stays exactly as it is.',
     items.some((d) => d.category === 'unknown') ? 'For any item whose type is not given, work out what it is from its image and replace only the matching piece.' : '',
     anyModel ? 'Some item images show a shop model: copy only the item, never that model\'s face, hair, body, skin tone or pose.' : '',

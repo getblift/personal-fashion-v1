@@ -43,6 +43,8 @@ export interface PipelineDeps {
    * check that could not run. Default: on when vision is set.
    */
   strict?: boolean;
+  /** On a fresh re-render, also pass the previous attempt so its clothes and styling are kept. */
+  keepStyleOnRetry?: boolean;
 }
 
 /**
@@ -307,9 +309,9 @@ export async function runTryOn(deps: PipelineDeps, person: Buffer, garmentsIn: G
   if (mode === 'oneshot') {
     // 2. One image call with every item; 3. check, and regenerate only when the check fails.
     const items = passes.map((p) => p.decision);
-    const promptFor = (retryReason?: string, corrections?: string[]) => outfitPrompt(items, {
+    const promptFor = (retryReason?: string, corrections?: string[], previousAttempt = false) => outfitPrompt(items, {
       body: advice.body, profile, styling: advice.styling, note: ctx.note, ...(retryReason ? { retryReason } : {}),
-      ...(corrections?.length ? { corrections } : {}),
+      ...(corrections?.length ? { corrections } : {}), previousAttempt,
     });
     let v = await verify(await render(promptFor(), [person, ...chosen], seed, 'oneshot'), chosen); renders++;
     let result = v.check;
@@ -326,11 +328,15 @@ export async function runTryOn(deps: PipelineDeps, person: Buffer, garmentsIn: G
       // Measured corrections go in whole (our own text); the vision check's reason is model text and is cleaned.
       const corrections = v.identity?.verdict.failures.map((f) => f.fix) ?? [];
       const reason = result && !result.ok ? result.reason || describeFailure(result) : '';
+      // Keep the styling only when the clothes were right (the check found nothing wrong with them).
+      const keepStyle = deps.keepStyleOnRetry === true && !reason && v.identity?.report.measured === true;
       const correct = attempt >= 2 && corrections.length > 0 && !reason && v.identity?.report.measured === true;
       deps.log?.info({ attempt, how: correct ? 'correct' : 'rerender', reason, corrections, missing: result?.missing ?? [], traceId: trace?.id }, 'try-on rejected; asking FLUX again');
       const next = correct
         ? await render(correctionPrompt(items, corrections), [v.image, person, ...chosen], seed + attempt, `oneshot correction ${attempt}`)
-        : await render(promptFor(reason || undefined, corrections), [person, ...chosen], seed + attempt, `oneshot retry ${attempt}`);
+        : keepStyle
+          ? await render(promptFor(reason || undefined, corrections, true), [person, ...chosen, v.image], seed + attempt, `oneshot retry ${attempt}`)
+          : await render(promptFor(reason || undefined, corrections), [person, ...chosen], seed + attempt, `oneshot retry ${attempt}`);
       renders++;
       v = await verify(next, chosen);
       result = v.check;

@@ -135,6 +135,14 @@ describe('try-on with the identity check', () => {
     expect(out.passes[0]!.retried).toBe(true);
   });
 
+  it('with keepStyleOnRetry, passes the previous attempt last so its clothes and styling are kept', async () => {
+    const gen = generator();
+    const vz = vision([good({ head_units: { ...good().head_units!, height: 0.08 } }), good()]);
+    await runTryOn(deps({ generator: gen.g, vision: vz.v, keepStyleOnRetry: true }), PERSON, ITEM, { note: '' });
+    expect(gen.calls[1]!.references).toEqual([img(202), img(210), img(100)].map((b) => b.toString('base64')));
+    expect(gen.calls[1]!.prompt).toMatch(/Image 3 is the previous attempt\. Dress the person exactly as there/);
+  });
+
   it('on a second retry, asks FLUX to correct its own render (render, photo, items) when only measurements failed', async () => {
     const gen = generator();
     const dark = good({ skin: { ...good().skin!, face: tone(6.3, -7) } });
