@@ -44,6 +44,7 @@ def handle_analyze(models: M.Models, body: dict) -> dict:
         'face': {'box': [round(v, 1) for v in f.box], 'score': round(f.score, 3),
                  'embedding': [round(v, 6) for v in f.embedding]} if f is not None and f.embedding is not None else None,
         'body': {k: round(v, 4) for k, v in (M.body_metrics(a) or {}).items()} or None,
+        'facts': M.person_facts(img, a),
     }
 
 

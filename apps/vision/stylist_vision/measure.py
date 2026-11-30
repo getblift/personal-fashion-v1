@@ -267,6 +267,47 @@ def hair_lab(img: np.ndarray, a: Analysis) -> np.ndarray | None:
     return np.median(to_lab(patch), axis=0) if len(patch) > 20 else None
 
 
+# ---------- facts about the person, for choosing clothes ----------
+
+# Individual Typology Angle bands (Chardon et al. 1991; used in dermatology and cosmetics to grade
+# constitutive skin colour from L* and b*). Lighting shifts L*, so these are a measurement of this
+# photo, not a medical classification.
+ITA_BANDS = [(55, 'very light'), (41, 'light'), (28, 'intermediate'), (10, 'tan'), (-30, 'brown'), (-999, 'dark')]
+
+
+def person_facts(img: np.ndarray, a: Analysis) -> dict | None:
+    """Skin colour facts a stylist uses, measured: depth (ITA band) and hue, and how far to trust them.
+
+    Skin is the median of both cheeks, white-balanced against the wall behind the person (skipped
+    when the wall is itself strongly coloured). Only skin is measured: height and build come from
+    the user, because a single photo has no scale and the outline at the waist includes the arms.
+    ITA depends on exposure, so the band can shift with lighting; the order between people held
+    on the 12-person test set (by eye).
+    """
+    f = a.face
+    if f is None:
+        return None
+    lab = _cheek_lab(img, f).astype(float)
+    wb = False
+    if a.mask is not None:
+        bg = a.mask == 0
+        bg[int(a.size[1] * 0.6):] = False                       # wall, not floor
+        if bg.sum() > 2000:
+            b_lab = np.median(to_lab(img[bg]), axis=0)
+            if np.hypot(b_lab[1], b_lab[2]) < 15:               # near-neutral wall: usable reference
+                wb = True
+                lab[1] -= b_lab[1]
+                lab[2] -= b_lab[2]
+    L, A, B = (float(v) for v in lab)
+    ita = float(np.degrees(np.arctan2(L - 50, B)))
+    return {'skin': {
+        'L': round(L, 1), 'a': round(A, 1), 'b': round(B, 1), 'ita': round(ita, 1),
+        'depth': next(name for lim, name in ITA_BANDS if ita > lim),
+        'hue': round(float(np.degrees(np.arctan2(B, A))), 1),     # higher = more yellow, lower = more red
+        'white_balanced': wb,
+    }}
+
+
 # ---------- compare a render with the person ----------
 
 def head_units(a: Analysis) -> dict[str, float] | None:

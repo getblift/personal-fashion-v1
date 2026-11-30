@@ -87,3 +87,26 @@ python3 apps/vision/eval/remeasure.py <out> apps/vision/models > measures.jsonl 
 
 Before launch, repeat with photos from people who agreed to it (phone photos differ from synthetic
 ones: lighting, backgrounds, poses), and set the limits from that run.
+
+## Decision: which of the user's clothes to pick (30 Nov 2026)
+
+Test set: 8 synthetic people x 3 tops each (men: navy shirt, mustard polo, white kurta; women: red
+top, olive top, pink kurti) x 2 occasions (weekday office, evening family wedding). No stylist
+labels yet, so only what needs none was tested: repeatability, order effects, sensitivity to the
+person and the occasion. About $2 in total.
+
+| Approach | Result |
+|---|---|
+| FLUX asked to pick and wear the best top (12 renders) | All 4 men got the navy shirt whatever their skin or build; for p10 the seed alone flipped the pick. No reason given; ~$0.09 a decision. |
+| Vision model reads the person from the photo (gpt-5-mini, gpt-4.1-mini) | Clearly lighter person called lighter 56% / 8%; p10's cool undertone called warm; height stated from one photo in 23-24 of 24 runs. |
+| Vision model ranks 3 tops at once | Same top picked 53% when shown last vs 6% otherwise; reordering changed the majority pick for 6 of 16 cases. High reasoning: still 7 of 16, 10x cost, 21 s. |
+| **apps/api/src/choose.ts**: measured skin + stated build and height, each item scored alone 3 times, winner only when it leads by 1 point | Two independent runs never named different winners (0 of 16); winner in 13 of 32, otherwise "too close"; $0.0054 a decision. |
+
+Still open: scores barely depend on the person (navy shirt 7.7-8.0 for every man at the wedding),
+so the judgement is mostly occasion and item. Making it personal needs stylist-backed rules or a
+stylist-labelled set, and the user's own likes. Skin depth (ITA) is right as an order but its
+band shifts with exposure; body outline is not measured (arms widen it at the waist).
+
+Public stylist-labelled data checked: O4U (six experts, outfits vs physical traits; not used),
+FashionStylist (nine experts, no person-fit task, CC BY-NC), Deep Armocromia (expert colour
+seasons, no download), ViBE (labels from catalogue models, not stylists).

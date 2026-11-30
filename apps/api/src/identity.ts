@@ -13,6 +13,8 @@ export interface PhotoAnalysis {
   faces: number;
   face: { box: number[]; score: number; embedding: number[] } | null;
   body: Record<string, number> | null;
+  /** Measured skin colour (apps/vision person_facts), for choosing clothes. */
+  facts?: { skin: import('./choose.js').SkinFacts } | null;
 }
 
 /** How a render differs from the person's photo. Measured only: the render is never changed. */

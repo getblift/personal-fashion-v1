@@ -99,6 +99,15 @@ class MeasureTests(unittest.TestCase):
         r = M.compare(self.m, PERSON, faceless)
         self.assertFalse(r['measured'])
 
+    def test_person_facts_measure_skin_and_order_by_lightness(self):
+        a = M.analyze(self.m, PERSON, embed=False)
+        f = M.person_facts(PERSON, a)['skin']
+        self.assertIn(f['depth'], [n for _, n in M.ITA_BANDS])
+        lab = to_lab(PERSON)
+        lab[..., 0] -= 8                                  # same person, 8 L* darker
+        f2 = M.person_facts(from_lab(lab), M.analyze(self.m, from_lab(lab), embed=False))['skin']
+        self.assertLess(f2['ita'], f['ita'] - 5)
+
     def test_trim_garment_keeps_resolution_and_drops_border(self):
         canvas = np.full((1000, 1000, 3), 250, np.uint8)
         cv.rectangle(canvas, (300, 200), (700, 900), (40, 50, 120), -1)
