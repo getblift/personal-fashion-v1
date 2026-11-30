@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Recreates /root/.stylist-secrets (used by the deploy commands) from the secrets already stored on
-# the dev API container app. Needs `az login` first. Prints no secret values.
+# the dev API container app, including the database address (the app holds the only other copy).
+# Needs `az login` first. Prints no secret values.
 #   ENV=dev scripts/restore-local-secrets.sh
 set -euo pipefail
 ENV=${ENV:-dev}
@@ -32,3 +33,4 @@ fetch_optional() {
 fetch llm-api-key openrouter
 fetch try-access-code try-code
 fetch_optional posthog-api-key posthog
+fetch_optional database-url database-url
