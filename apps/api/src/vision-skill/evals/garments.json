@@ -1,0 +1,306 @@
+{
+  "about": "Expected facts for the synthetic product photos made by the calibration set (prompt in parentheses). Each field lists every acceptable answer; fields not listed are not scored. Photos are flat product shots, so length is scored only where the title states it.",
+  "items": [
+    {
+      "id": "i01-shirt-navy",
+      "title": "Men navy slim fit cotton shirt",
+      "made_from": "a men's navy blue slim-fit cotton shirt with long sleeves and white buttons",
+      "expect": {
+        "category": [
+          "top"
+        ],
+        "type": [
+          "shirt"
+        ],
+        "colour": [
+          "navy"
+        ],
+        "pattern": [
+          "solid",
+          "self-texture"
+        ],
+        "sleeve": [
+          "full"
+        ],
+        "neckline": [
+          "shirt collar"
+        ],
+        "closure": [
+          "buttons full-length"
+        ]
+      }
+    },
+    {
+      "id": "i02-kurta-white",
+      "title": "Men white cotton kurta",
+      "made_from": "a white cotton kurta for men with long sleeves and a band collar",
+      "expect": {
+        "category": [
+          "top"
+        ],
+        "type": [
+          "kurta"
+        ],
+        "colour": [
+          "white",
+          "off-white",
+          "cream"
+        ],
+        "pattern": [
+          "solid",
+          "self-texture"
+        ],
+        "sleeve": [
+          "full"
+        ],
+        "neckline": [
+          "band collar"
+        ]
+      },
+      "note": "The photo is cream-tinted (checked by eye, 1 Dec)."
+    },
+    {
+      "id": "i03-jeans-blue",
+      "title": "Men mid-blue denim jeans",
+      "made_from": "a pair of mid-blue denim jeans for men",
+      "expect": {
+        "category": [
+          "bottom"
+        ],
+        "type": [
+          "jeans"
+        ],
+        "colour": [
+          "navy",
+          "blue"
+        ],
+        "pattern": [
+          "solid",
+          "washed denim"
+        ],
+        "fabric_look": [
+          "denim"
+        ],
+        "neckline": [
+          "not applicable"
+        ],
+        "sleeve": [
+          "not applicable"
+        ]
+      },
+      "note": "The photo shows a dark indigo wash: navy is right (checked by eye, 1 Dec)."
+    },
+    {
+      "id": "i04-chinos-beige",
+      "title": "Men beige cotton chinos",
+      "made_from": "a pair of beige cotton chinos for men",
+      "expect": {
+        "category": [
+          "bottom"
+        ],
+        "type": [
+          "chinos",
+          "trousers"
+        ],
+        "colour": [
+          "beige",
+          "khaki",
+          "tan"
+        ],
+        "pattern": [
+          "solid",
+          "self-texture"
+        ],
+        "sleeve": [
+          "not applicable"
+        ]
+      }
+    },
+    {
+      "id": "i05-jacket-olive",
+      "title": "Olive bomber jacket",
+      "made_from": "an olive green bomber jacket with ribbed cuffs and a front zip",
+      "expect": {
+        "category": [
+          "outerwear"
+        ],
+        "type": [
+          "bomber jacket"
+        ],
+        "colour": [
+          "olive"
+        ],
+        "pattern": [
+          "solid",
+          "self-texture"
+        ],
+        "sleeve": [
+          "full"
+        ],
+        "closure": [
+          "zip"
+        ]
+      }
+    },
+    {
+      "id": "i06-kurti-mustard",
+      "title": "Women mustard cotton kurti",
+      "made_from": "a women's mustard yellow cotton kurti with small white block-print motifs, three-quarter sleeves",
+      "expect": {
+        "category": [
+          "top"
+        ],
+        "type": [
+          "kurti"
+        ],
+        "colour": [
+          "mustard"
+        ],
+        "pattern": [
+          "block print",
+          "paisley",
+          "floral"
+        ],
+        "sleeve": [
+          "three-quarter"
+        ]
+      },
+      "note": "Scattered white paisley buti (checked by eye, 1 Dec)."
+    },
+    {
+      "id": "i07-top-red",
+      "title": "Women red round-neck top",
+      "made_from": "a women's red short-sleeve round-neck top in plain knit fabric",
+      "expect": {
+        "category": [
+          "top"
+        ],
+        "type": [
+          "top",
+          "t-shirt"
+        ],
+        "colour": [
+          "red"
+        ],
+        "pattern": [
+          "solid",
+          "self-texture"
+        ],
+        "sleeve": [
+          "short"
+        ],
+        "neckline": [
+          "round"
+        ]
+      }
+    },
+    {
+      "id": "i08-palazzo-black",
+      "title": "Women black palazzo trousers",
+      "made_from": "women's black wide-leg palazzo trousers",
+      "expect": {
+        "category": [
+          "bottom"
+        ],
+        "type": [
+          "palazzo"
+        ],
+        "colour": [
+          "black"
+        ],
+        "pattern": [
+          "solid",
+          "self-texture"
+        ],
+        "fit": [
+          "wide-leg",
+          "relaxed",
+          "flared"
+        ],
+        "sleeve": [
+          "not applicable"
+        ]
+      }
+    },
+    {
+      "id": "i09-polo-mustard",
+      "title": "Men mustard pique polo",
+      "made_from": "a men's mustard yellow short-sleeve cotton pique polo shirt with a ribbed collar",
+      "expect": {
+        "category": [
+          "top"
+        ],
+        "type": [
+          "polo"
+        ],
+        "colour": [
+          "mustard"
+        ],
+        "pattern": [
+          "solid",
+          "self-texture"
+        ],
+        "sleeve": [
+          "short"
+        ],
+        "neckline": [
+          "polo collar"
+        ]
+      }
+    },
+    {
+      "id": "i11-top-olive",
+      "title": "Women olive round-neck top",
+      "made_from": "a women's olive green short-sleeve round-neck top in plain knit fabric",
+      "expect": {
+        "category": [
+          "top"
+        ],
+        "type": [
+          "top",
+          "t-shirt"
+        ],
+        "colour": [
+          "olive"
+        ],
+        "pattern": [
+          "solid",
+          "self-texture"
+        ],
+        "sleeve": [
+          "short"
+        ],
+        "neckline": [
+          "round"
+        ]
+      }
+    },
+    {
+      "id": "i12-kurti-pink",
+      "title": "Women pastel pink straight kurti, knee length",
+      "made_from": "a women's pastel pink straight cotton kurti, three-quarter sleeves, knee length",
+      "expect": {
+        "category": [
+          "top"
+        ],
+        "type": [
+          "kurti"
+        ],
+        "colour": [
+          "pastel pink",
+          "pink"
+        ],
+        "pattern": [
+          "solid",
+          "self-texture"
+        ],
+        "sleeve": [
+          "three-quarter"
+        ],
+        "length": [
+          "knee"
+        ]
+      }
+    }
+  ]
+}
