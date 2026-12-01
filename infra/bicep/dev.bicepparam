@@ -5,7 +5,12 @@ param ownerEmail = 'harshvardhanguptaus@gmail.com'
 param monthlyBudget = 30
 // First day of the month of the first deployment. Set once; never change it afterwards.
 param budgetStartDate = '2026-11-01'
-param createPostgres = false
+// Azure Postgres, Burstable B1ms (smallest): about $16/month. Public endpoint, TLS, Azure-only.
+param createPostgres = true
+// This subscription can't create Postgres in eastus2/eastus/westus2, and westus3 refused B1ms
+// (1 Dec 2026). Central US: $0.0192/h, ~30 ms from the API in eastus2.
+param pgLocation = 'centralus'
+param pgServerName = 'stylist-dev-pg-cus'
 param extensionOrigin = 'chrome-extension://hpclhbchhihihiamgekdojdhpknhggna'
 param allowedEmails = 'harshvardhanguptaus@gmail.com'
 // 1 copy always running: waking from zero took 53 s (31 Oct). Cost about $4.75/month.
@@ -16,4 +21,4 @@ param tryMaxGarments = 5
 param analyticsDefault = 'on'
 param enableBackgroundCompute = false
 // Secrets are passed on the command line, never stored in this file:
-//   --parameters llmApiKey=$LLM_API_KEY databaseUrl=$NEON_DATABASE_URL
+//   --parameters pgAdminPassword=... (10-deploy.sh reads it from the secrets folder)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Step 1-3: preview, then deploy the Bicep template. Secrets come from the shell, never from files.
-# Usage: ENV=dev [LLM_API_KEY=... only with llmProvider=openrouter] DATABASE_URL=... [TRY_ACCESS_CODE=...] [POSTHOG_API_KEY=...] [VISION_TAG=<git sha>] [IMAGE_TAG=<git sha>] ./10-deploy.sh [--apply]
-#        ENV=beta LLM_API_KEY=... PG_ADMIN_PASSWORD=... DATABASE_URL=... ./10-deploy.sh [--apply]
+# Usage: ENV=dev [LLM_API_KEY=... only with llmProvider=openrouter] [PG_ADMIN_PASSWORD=...] [TRY_ACCESS_CODE=...] [POSTHOG_API_KEY=...] [VISION_TAG=<git sha>] [IMAGE_TAG=<git sha>] ./10-deploy.sh [--apply]
+#        ENV=beta PG_ADMIN_PASSWORD=... ./10-deploy.sh [--apply]
 set -euo pipefail
 ENV=${ENV:?set ENV to dev or beta}
 RG=rg-stylist-$ENV
@@ -10,8 +10,12 @@ NAME=stylist-$ENV-$(date +%Y%m%d%H%M)
 
 # LLM_PROVIDER: azure (default: managed identity, no key) or openrouter (needs LLM_API_KEY).
 PARAMS=(-p "$HERE/$ENV.bicepparam" -p llmProvider="${LLM_PROVIDER:-azure}" -p llmApiKey="${LLM_API_KEY:-}" -p databaseUrl="${DATABASE_URL:-}" -p tryAccessCode="${TRY_ACCESS_CODE:-}" -p posthogApiKey="${POSTHOG_API_KEY:-}")
-if [ "$ENV" != "dev" ]; then
-  PARAMS+=(-p pgAdminPassword="${PG_ADMIN_PASSWORD:?set PG_ADMIN_PASSWORD}")
+# Azure Postgres (createPostgres in the parameter file): the admin password comes from
+# PG_ADMIN_PASSWORD or the local secrets folder. If it is ever lost, reset it on the server
+# (az postgres flexible-server update --admin-password) and redeploy.
+if grep -q "^param createPostgres = true" "$HERE/$ENV.bicepparam"; then
+  PG_ADMIN_PASSWORD=${PG_ADMIN_PASSWORD:-$(cat "${SECRETS_DIR:-/root/.stylist-secrets}/pg-admin-password-$ENV" 2>/dev/null || true)}
+  PARAMS+=(-p pgAdminPassword="${PG_ADMIN_PASSWORD:?set PG_ADMIN_PASSWORD or save it in the secrets folder as pg-admin-password-$ENV}")
 fi
 # Images: IMAGE_TAG if given; otherwise keep whatever our registry image is live now, so an
 # infrastructure-only change never puts the placeholder image back.
@@ -53,3 +57,8 @@ fi
 echo "[1.3] deploy"
 az deployment group create -g "$RG" -n "$NAME" -f "$HERE/main.bicep" "${PARAMS[@]}" \
   --query "properties.{state:provisioningState, outputs:outputs}" -o json
+
+echo "[1.4] new API revision, so changed secrets (database address, keys) take effect"
+# Container Apps reads secrets when a revision starts; a deploy that only changes a secret keeps the
+# old value in the running revision (seen 1 Dec 2026: the new database read as "not_configured").
+az containerapp update -g "$RG" -n "stylist-$ENV-api" --revision-suffix "d$(date +%m%d%H%M)" -o none

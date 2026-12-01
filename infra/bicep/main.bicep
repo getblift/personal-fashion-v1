@@ -18,8 +18,14 @@ param monthlyBudget int = 30
 @description('Budget start: first day of the current month, yyyy-MM-01.')
 param budgetStartDate string
 
-@description('Create PostgreSQL in Azure. False for dev (Docker + Neon free).')
+@description('Create PostgreSQL in Azure (Burstable B1ms, the smallest size: about $16/month with 32 GB).')
 param createPostgres bool = false
+
+@description('Region for Postgres. This subscription may not create Postgres in eastus2 (Dec 2026: eastus2, eastus, westus2 restricted).')
+param pgLocation string = location
+
+@description('Postgres server name (globally unique). Empty: stylist-<env>-pg.')
+param pgServerName string = ''
 
 param pgAdminLogin string = 'stylistadmin'
 
@@ -103,7 +109,7 @@ param visionModelVersion string = '2025-08-07'
 param visionCapacity int = 100
 
 @secure()
-@description('Postgres connection string. In dev this points at Neon; in beta at the Azure server.')
+@description('Postgres connection string for an outside database. Ignored when createPostgres is true.')
 param databaseUrl string = ''
 
 @description('Entra External ID tenant ID (customer tenant). Empty until Phase C.')
@@ -127,35 +133,9 @@ var tags = {
 }
 var roleStorageBlobDataContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 
-// 1. Network: only with the private Azure Postgres (beta). A Container Apps environment in our own
-// VNet makes Azure create a Standard load balancer and public IP in its managed resource group,
-// billed to us: in dev that was ~INR 1,660 of Nov 2026's ~INR 2,080 (80% of the app's bill).
-// Without a VNet, Azure runs the ingress itself and bills none of that. The VNet setting of an
-// environment can't be changed in place: switching means recreating it (infra/scripts/30-recreate-env.sh).
-resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = if (createPostgres) {
-  name: '${name}-vnet'
-  location: location
-  tags: tags
-  properties: {
-    addressSpace: { addressPrefixes: ['10.20.0.0/16'] }
-    subnets: [
-      {
-        name: 'aca'
-        properties: {
-          addressPrefix: '10.20.0.0/24'
-          delegations: [ { name: 'aca', properties: { serviceName: 'Microsoft.App/environments' } } ]
-        }
-      }
-      {
-        name: 'pg'
-        properties: {
-          addressPrefix: '10.20.1.0/27'
-          delegations: [ { name: 'pg', properties: { serviceName: 'Microsoft.DBforPostgreSQL/flexibleServers' } } ]
-        }
-      }
-    ]
-  }
-}
+// 1. Network: none. A Container Apps environment in our own VNet makes Azure create a Standard
+// load balancer and public IP, billed to us (~INR 1,660 of Nov 2026's ~INR 2,080 in dev). Postgres
+// uses a public endpoint instead: TLS required, Azure-hosted clients only, password auth.
 
 // 2. Logs: daily cap keeps ingestion inside the free 5 GB a month.
 resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
@@ -286,25 +266,9 @@ module foundryUser 'modules/foundry-user.bicep' = {
 }
 
 // 5. PostgreSQL (beta and prod only). Private access through the delegated subnet.
-resource pgDns 'Microsoft.Network/privateDnsZones@2024-06-01' = if (createPostgres) {
-  name: '${name}.private.postgres.database.azure.com'
-  location: 'global'
-  tags: tags
-}
-
-resource pgDnsLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = if (createPostgres) {
-  parent: pgDns
-  name: '${name}-link'
-  location: 'global'
-  properties: {
-    registrationEnabled: false
-    virtualNetwork: { id: vnet.id }
-  }
-}
-
 resource pg 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = if (createPostgres) {
-  name: '${name}-pg'
-  location: location
+  name: empty(pgServerName) ? '${name}-pg' : pgServerName
+  location: pgLocation
   tags: tags
   sku: { name: 'Standard_B1ms', tier: 'Burstable' }
   properties: {
@@ -314,13 +278,22 @@ resource pg 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = if (createP
     storage: { storageSizeGB: 32, autoGrow: 'Disabled' }
     backup: { backupRetentionDays: 7, geoRedundantBackup: 'Disabled' }
     highAvailability: { mode: 'Disabled' }
-    network: {
-      delegatedSubnetResourceId: '${vnet.id}/subnets/pg'
-      privateDnsZoneArmResourceId: pgDns.id
-    }
+    network: { publicNetworkAccess: 'Enabled' }
+    authConfig: { passwordAuth: 'Enabled', activeDirectoryAuth: 'Disabled' }
   }
-  dependsOn: [pgDnsLink]
 }
+
+// "Allow Azure services": the API's outgoing addresses are Azure's shared pool, so a narrower
+// rule isn't possible without a VNet (and its load balancer). TLS is required by default.
+resource pgAllowAzure 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-08-01' = if (createPostgres) {
+  parent: pg
+  name: 'AllowAzureServices'
+  properties: { startIpAddress: '0.0.0.0', endIpAddress: '0.0.0.0' }
+}
+
+var dbUrl = createPostgres
+  ? 'postgresql://${pgAdminLogin}:${uriComponent(pgAdminPassword)}@${pg!.properties.fullyQualifiedDomainName}:5432/stylist?sslmode=require'
+  : databaseUrl
 
 resource pgDb 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-01' = if (createPostgres) {
   parent: pg
@@ -345,7 +318,6 @@ resource acaEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
   tags: tags
   properties: {
     workloadProfiles: [ { name: 'Consumption', workloadProfileType: 'Consumption' } ]
-    vnetConfiguration: createPostgres ? { infrastructureSubnetId: '${vnet.id}/subnets/aca', internal: false } : null
     appLogsConfiguration: {
       destination: 'log-analytics'
       logAnalyticsConfiguration: {
@@ -360,7 +332,7 @@ var acrServer = '${acrName}.azurecr.io'
 var usesAcr = startsWith(apiImage, acrServer)
 var commonSecrets = [
   { name: 'llm-api-key', value: empty(llmApiKey) ? 'unset' : llmApiKey }
-  { name: 'database-url', value: empty(databaseUrl) ? 'unset' : databaseUrl }
+  { name: 'database-url', value: empty(dbUrl) ? 'unset' : dbUrl }
   { name: 'pubsub-connection', value: pubsub.listKeys().primaryConnectionString }
   { name: 'posthog-api-key', value: empty(posthogApiKey) ? 'unset' : posthogApiKey }
 ]
