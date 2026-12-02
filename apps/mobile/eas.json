@@ -1,0 +1,21 @@
+{
+  "cli": { "version": ">= 16.0.0", "appVersionSource": "remote" },
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://stylist-dev-api.bravedesert-72f1d4aa.eastus2.azurecontainerapps.io",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "443534643414-t5be5nfibmircqmkkatacav8ptvc555t.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "443534643414-ruoeeln8a9ba1jqmi1korc98v7olmn4d.apps.googleusercontent.com"
+      }
+    },
+    "production": {
+      "android": { "buildType": "app-bundle" },
+      "env": {
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "443534643414-t5be5nfibmircqmkkatacav8ptvc555t.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "443534643414-ruoeeln8a9ba1jqmi1korc98v7olmn4d.apps.googleusercontent.com"
+      }
+    }
+  }
+}
