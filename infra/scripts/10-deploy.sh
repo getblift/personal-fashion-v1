@@ -3,6 +3,9 @@
 # Usage: ENV=dev [LLM_API_KEY=... only with llmProvider=openrouter] [PG_ADMIN_PASSWORD=...] [TRY_ACCESS_CODE=...] [POSTHOG_API_KEY=...] [VISION_TAG=<git sha>] [IMAGE_TAG=<git sha>] ./10-deploy.sh [--apply]
 #        ENV=beta PG_ADMIN_PASSWORD=... ./10-deploy.sh [--apply]
 set -euo pipefail
+# Account-specific names (subscription, owner email, registry, Foundry): infra/local.env, not in git.
+# shellcheck disable=SC1091
+_LOCAL_ENV="$(cd "$(dirname "$0")/.." && pwd)/local.env"; [ -f "$_LOCAL_ENV" ] && set -a && . "$_LOCAL_ENV" && set +a
 ENV=${ENV:?set ENV to dev or beta}
 RG=rg-stylist-$ENV
 HERE=$(cd "$(dirname "$0")/../bicep" && pwd)

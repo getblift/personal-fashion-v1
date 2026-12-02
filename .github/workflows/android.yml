@@ -1,0 +1,55 @@
+# Android test build of the mobile app, on GitHub's machines (no Expo account needed).
+# The APK is signed with React Native's shared debug key; that key's SHA-1
+# (5E:8F:16:06:2E:A3:CD:2C:4A:0D:54:78:76:BA:A6:F3:8C:AB:F6:25) is registered with Google for
+# sign-in. It is for testers only: Play Store releases need our own key and Play App Signing.
+name: Android test build
+
+on:
+  push:
+    branches: [main, feat/mobile-app]
+    paths: ['apps/mobile/**', 'pnpm-lock.yaml', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: pnpm install --frozen-lockfile
+      - name: App settings (API address, Google client IDs) from the preview build profile
+        working-directory: apps/mobile
+        run: node -e "const e=require('./eas.json').build.preview.env; for (const [k,v] of Object.entries(e)) console.log(k+'='+v)" >> "$GITHUB_ENV"
+      - name: Generate the Android project
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform android --no-install --clean
+      - name: Build the APK
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+      - name: Check the signing key matches the one registered with Google
+        working-directory: apps/mobile/android/app/build/outputs/apk/release
+        run: |
+          keytool -printcert -jarfile app-release.apk | tee signer.txt
+          grep -q "5E:8F:16:06:2E:A3:CD:2C:4A:0D:54:78:76:BA:A6:F3:8C:AB:F6:25" signer.txt
+          mv app-release.apk "blift-${GITHUB_SHA::7}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blift-android-${{ github.sha }}
+          path: apps/mobile/android/app/build/outputs/apk/release/blift-*.apk
+          retention-days: 14
