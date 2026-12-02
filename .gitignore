@@ -7,3 +7,4 @@ coverage/
 release/
 apps/mobile/dist-web/
 apps/mobile/.expo/
+infra/local.env

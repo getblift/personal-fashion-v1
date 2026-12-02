@@ -1,18 +1,15 @@
 // Step 7 (the look on a model), step 8 (save: sign in) and step 14 (the look on you).
-import * as Google from 'expo-auth-session/providers/google';
-import * as WebBrowser from 'expo-web-browser';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, View, type ImageSourcePropType } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { IMG } from '../brand';
 import { DEMO, openStore, saveLook } from '../api';
 import { Panel } from '../Panel';
+import { googleReady, signInWithGoogle } from '../signin';
 import { FRAMEW } from '../steps';
 import { depth, hFmt, useApp, type Item } from '../state';
 import { C, F, T } from '../theme';
 import { Btn, Btn2, Lnk, T1, T2 } from '../ui';
-
-WebBrowser.maybeCompleteAuthSession();
 
 function Res({ source, tag }: { source: ImageSourcePropType; tag: string }) {
   return (
@@ -47,21 +44,6 @@ const G_MARK = (
   </Svg>
 );
 
-const GOOGLE = {
-  iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
-  androidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID,
-  webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
-};
-const googleReady = Boolean(GOOGLE.iosClientId || GOOGLE.androidClientId || GOOGLE.webClientId);
-
-function GoogleButton({ onToken }: { onToken: (t: string) => void }) {
-  const [request, response, prompt] = Google.useAuthRequest({ ...GOOGLE, scopes: ['openid', 'email'] });
-  useEffect(() => {
-    if (response?.type === 'success' && response.authentication?.accessToken) onToken(response.authentication.accessToken);
-  }, [response, onToken]);
-  return <GButton disabled={!request} onPress={() => void prompt()} />;
-}
-
 function GButton({ onPress, disabled }: { onPress: () => void; disabled?: boolean }) {
   return (
     <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[st.gsi, disabled && { opacity: 0.5 }]}>
@@ -73,6 +55,7 @@ function GButton({ onPress, disabled }: { onPress: () => void; disabled?: boolea
 export function Save() {
   const { S, set, go } = useApp();
   const [codeOpen, setCodeOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('');
   const items = (['Top', 'Layer', 'Bottom', 'Shoes'] as const).map((n) => S.slots[n]).filter(Boolean).map((i) => i!.title);
   const src = S.model ? { uri: S.model.image } : IMG[S.shopFor === 'women' ? 'mod_w' : 'mod_m'];
@@ -86,7 +69,12 @@ export function Save() {
         <T2 style={{ marginTop: 0 }}>Sign in to keep it and see it on your own photo. 10 free try-ons a day.</T2>
       </>}
       foot={<>
-        {DEMO ? <GButton onPress={() => go('photo')} /> : googleReady ? <GoogleButton onToken={(token) => signedIn({ token })} /> : <GButton onPress={() => setCodeOpen(true)} />}
+        <GButton disabled={busy} onPress={() => {
+          if (DEMO) return go('photo');
+          if (!googleReady) { setCodeOpen(true); set({ toast: 'Google sign-in isn\'t set up in this build. Use an access code.' }); return; }
+          setBusy(true);
+          signInWithGoogle().then((token) => { if (token) signedIn({ token }); }, (e: Error) => set({ toast: e.message })).finally(() => setBusy(false));
+        }} />
         {codeOpen ? (
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
             <TextInput style={[st.tin, { flex: 1 }]} value={code} onChangeText={setCode} placeholder="Access code" placeholderTextColor={C.mute} autoCapitalize="none" secureTextEntry />

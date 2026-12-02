@@ -2,11 +2,14 @@
 # Step 0: guardrails. No-cost actions only. Safe to re-run.
 # Usage: ENV=dev ./00-guardrails.sh
 set -euo pipefail
-SUB=4b37c323-30b2-4684-88ff-ba5cdc3467f9
+HERE=$(cd "$(dirname "$0")" && pwd)
+# shellcheck disable=SC1091
+[ -f "$HERE/../local.env" ] && set -a && . "$HERE/../local.env" && set +a
+SUB=${AZURE_SUBSCRIPTION_ID:?set AZURE_SUBSCRIPTION_ID in infra/local.env}
 ENV=${ENV:?set ENV to dev or beta}
 RG=rg-stylist-$ENV
 LOC=eastus2
-OWNER=${OWNER:-harshvardhanguptaus@gmail.com}
+OWNER=${OWNER_EMAIL:?set OWNER_EMAIL in infra/local.env}
 
 echo "[0.1] select subscription"
 az account set --subscription "$SUB"

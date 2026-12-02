@@ -34,12 +34,12 @@ param pgAdminLogin string = 'stylistadmin'
 param pgAdminPassword string = ''
 
 @description('Existing container registry (reused, not created).')
-param acrName string = 'myuniquebioregistry'
+param acrName string
 param acrResourceGroup string = 'MolecularGlue-RG'
 
 @description('Existing Foundry resource that hosts FLUX.2 (reused, not created).')
-param foundryName string = '1996shivankursharma-162-resource'
-param foundryResourceGroup string = 'cloud-shell-storage-centralindia'
+param foundryName string
+param foundryResourceGroup string
 
 @description('Chrome extension origin allowed to upload photos, e.g. chrome-extension://abcdef...')
 param extensionOrigin string
@@ -107,6 +107,9 @@ param visionModel string = 'gpt-5-mini'
 param visionModelVersion string = '2025-08-07'
 @description('Thousands of tokens per minute for the vision deployment.')
 param visionCapacity int = 100
+
+@description('Google OAuth client IDs (comma-separated) whose ID tokens the mobile app may sign in with.')
+param googleClientIds string = ''
 
 // Shopping links (mobile app). 'unset' leaves that store's links untracked.
 @description('Amazon Associates tracking ID, e.g. blift-21.')
@@ -366,6 +369,7 @@ var commonEnv = [
   { name: 'ENTRA_TENANT_ID', value: entraTenantId }
   { name: 'ENTRA_ISSUER', value: empty(entraTenantId) ? '' : 'https://${entraTenantId}.ciamlogin.com/${entraTenantId}/v2.0' }
   { name: 'ENTRA_AUDIENCE', value: entraAudience }
+  { name: 'GOOGLE_CLIENT_IDS', value: googleClientIds }
   { name: 'PUBLIC_URL', value: 'https://${name}-api.${acaEnv.properties.defaultDomain}' }
   { name: 'AMAZON_ASSOCIATE_TAG', value: amazonAssociateTag }
   { name: 'FLIPKART_AFFID', value: flipkartAffid }

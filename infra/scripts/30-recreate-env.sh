@@ -8,6 +8,9 @@
 #
 # Usage: ENV=dev [IMAGE_TAG=<git sha>] [LLM_PROVIDER=azure|openrouter] ./30-recreate-env.sh [--apply]
 set -euo pipefail
+# Account-specific names (subscription, owner email, registry, Foundry): infra/local.env, not in git.
+# shellcheck disable=SC1091
+_LOCAL_ENV="$(cd "$(dirname "$0")/.." && pwd)/local.env"; [ -f "$_LOCAL_ENV" ] && set -a && . "$_LOCAL_ENV" && set +a
 ENV=${ENV:?set ENV to dev}
 [ "$ENV" = "dev" ] || { echo "Only dev: beta keeps its VNet for the private Postgres." >&2; exit 1; }
 RG=rg-stylist-$ENV

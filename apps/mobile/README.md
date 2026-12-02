@@ -19,7 +19,9 @@ Sharing into Blift needs a development build (`npx expo run:android` / `run:ios`
 | Setting | What it does |
 | --- | --- |
 | `EXPO_PUBLIC_API_URL` | API base address, e.g. `https://stylist-dev-api.….azurecontainerapps.io` |
-| `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` | Google sign-in. Without them, "Continue with Google" opens the access-code field. |
+| `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` | Google sign-in (native SDK). Setup: [docs/mobile-sign-in.md](../../docs/mobile-sign-in.md). Without them, "Continue with Google" opens the access-code field. |
+
+Put them in `apps/mobile/.env.local` (git ignores it). None of them are secrets.
 
 ## How shopping works on a phone
 
@@ -35,6 +37,8 @@ Myntra is shown in the store grid as "Coming soon" and every Myntra link is refu
 
 ## Before a public launch
 
-- **Photos:** replace the welcome and deck photos (Unsplash) with model-released ones. Upload model photos to storage as `models/men.jpg` and `models/women.jpg`; the model try-on uses them.
-- **Affiliate settings:** set the API's affiliate settings: `AMAZON_ASSOCIATE_TAG`, `FLIPKART_AFFID`, `AJIO_DEEPLINK_TEMPLATE` and `AFFILIATE_POSTBACK_TOKEN`.
-- **Test orders:** place one real test order per store through Buy. Each one should show as pending in that network's dashboard.
+- **Photos:** see [assets/img/PHOTOS.md](assets/img/PHOTOS.md) for which file shows where; replace a photo by saving over it.
+- **Model photos:** upload them with `ENV=dev infra/scripts/40-model-photos.sh`. The defaults are the v11 sample photos.
+- **Affiliate IDs:** these are placeholders until the store and network deals are signed; links open untracked until then. When the IDs arrive, set `AMAZON_ASSOCIATE_TAG`, `FLIPKART_AFFID`, `AJIO_DEEPLINK_TEMPLATE` and `AFFILIATE_POSTBACK_TOKEN` on the API.
+- **Check the links:** run `npx tsx scripts/test-affiliate.mts <API URL> [postback token]`.
+- **Test orders:** place one real test order per store through Buy. Each should show as pending in that network's dashboard.

@@ -11,7 +11,7 @@ import { extractGarment, extractGarmentStable } from '../apps/api/src/vision-ski
 const [dir, deployment = 'vision-check', rep = '3'] = process.argv.slice(2);
 if (!dir) throw new Error('usage: eval-vision-skill.mts <items folder> [deployment] [repeats]');
 const repeats = Number(rep);
-const endpoint = process.env.AZURE_OPENAI_ENDPOINT ?? 'https://1996shivankursharma-162-resource.openai.azure.com/';
+const endpoint = process.env.AZURE_OPENAI_ENDPOINT ?? '';
 const tokenProvider = async () => execFileSync('az', ['account', 'get-access-token', '--resource', 'https://cognitiveservices.azure.com', '--query', 'accessToken', '-o', 'tsv'], { encoding: 'utf8' }).trim();
 const r = new AzureOpenAIReasoner({ endpoint, tokenProvider, timeoutMs: 120_000, maxRetries: 2 });
 const evals = JSON.parse(readFileSync(new URL('../apps/api/src/vision-skill/evals/garments.json', import.meta.url), 'utf8')) as {

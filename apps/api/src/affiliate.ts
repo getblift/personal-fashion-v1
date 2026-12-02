@@ -10,6 +10,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
+import { ipLimiter } from './ratelimit.js';
 
 export type Store = 'ajio' | 'amazon' | 'flipkart';
 export const STORES: readonly Store[] = ['ajio', 'amazon', 'flipkart'];
@@ -200,10 +201,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function registerAffiliate(app: FastifyInstance, deps: AffiliateDeps): void {
   const now = deps.now ?? (() => new Date());
   const base = deps.publicUrl.replace(/\/$/, '');
+  // A shopper taps a handful of links a minute; this stops scripts filling the clicks table.
+  const limit = ipLimiter(60, 600_000, () => now().getTime());
 
   // The app asks for a link, then opens it in the phone's browser; the redirect below logs nothing
   // new, so a repeated open of the same link is not counted twice.
   app.post('/v1/clicks', async (req, reply) => {
+    if (!limit.take(req.ip)) return reply.code(429).send({ error: 'Too many taps. Try again in a few minutes.' });
     const body = (req.body ?? {}) as { url?: unknown; store?: unknown; source?: unknown };
     let store: Store;
     let target: string;

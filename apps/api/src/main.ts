@@ -56,7 +56,8 @@ const app = buildServer({
     maxGarments,
   },
   me: {
-    verifier: googleVerifier(),
+    // GOOGLE_CLIENT_IDS: comma-separated OAuth client IDs whose ID tokens the mobile app may send.
+    verifier: googleVerifier(fetch, undefined, { clientIds: (process.env.GOOGLE_CLIENT_IDS ?? '').split(',') }),
     allowedEmails: process.env.ALLOWED_EMAILS ?? '',
     accessCode,
     blobs,

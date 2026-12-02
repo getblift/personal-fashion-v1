@@ -4,6 +4,7 @@
 // links. When a network product feed is set up, items should come from the feed instead.
 import type { FastifyInstance } from 'fastify';
 import { storeOf, UnsupportedStoreError, type Store } from './affiliate.js';
+import { ipLimiter } from './ratelimit.js';
 
 export type Slot = 'Top' | 'Bottom' | 'Layer' | 'Shoes' | 'Dress';
 
@@ -118,15 +119,9 @@ export async function resolveProduct(url: string, deps: PreviewDeps = {}): Promi
 export const RESOLVE_PER_10_MIN = 30;
 
 export function registerProducts(app: FastifyInstance, deps: PreviewDeps & { now?: () => number } = {}): void {
-  const now = deps.now ?? Date.now;
-  const seen = new Map<string, number[]>();
+  const limit = ipLimiter(RESOLVE_PER_10_MIN, 600_000, deps.now);
   app.post('/v1/products/resolve', async (req, reply) => {
-    const t = now();
-    const recent = (seen.get(req.ip) ?? []).filter((x) => t - x < 600_000);
-    if (recent.length >= RESOLVE_PER_10_MIN) return reply.code(429).send({ error: 'Too many links at once. Try again in a few minutes.' });
-    recent.push(t);
-    seen.set(req.ip, recent);
-    if (seen.size > 5000) seen.delete(seen.keys().next().value!);
+    if (!limit.take(req.ip)) return reply.code(429).send({ error: 'Too many links at once. Try again in a few minutes.' });
     const url = (req.body as { url?: unknown } | null)?.url;
     if (typeof url !== 'string' || url.length > 2048) return reply.code(400).send({ error: 'Send a product link.' });
     try {

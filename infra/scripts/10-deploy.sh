@@ -19,7 +19,7 @@ if grep -q "^param createPostgres = true" "$HERE/$ENV.bicepparam"; then
 fi
 # Images: IMAGE_TAG if given; otherwise keep whatever our registry image is live now, so an
 # infrastructure-only change never puts the placeholder image back.
-REG=${ACR_NAME:-myuniquebioregistry}.azurecr.io
+REG=${ACR_NAME:?set ACR_NAME in infra/local.env}.azurecr.io
 if [ -z "${IMAGE_TAG:-}" ]; then
   # Any failure to read the live state stops the script: a network blip must never downgrade the API.
   if ! LIVE=$(az containerapp list -g "$RG" --query "[?name=='stylist-$ENV-api'].properties.template.containers[0].image | [0]" -o tsv); then

@@ -37,7 +37,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       },
     },
     bodyLimit: 64 * 1024, // event batches are capped at 64 KB
-    trustProxy: true, // behind Container Apps ingress
+    // Behind Container Apps ingress: trust its one hop only, so req.ip is the real client address
+    // and a client can't choose its own by sending X-Forwarded-For.
+    trustProxy: (_addr: string, hop: number) => hop === 0,
   });
 
   app.addHook('onSend', async (_req, reply) => {

@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write # OIDC sign-in to Azure, no stored secret
 
 concurrency:
   group: deploy-dev
@@ -15,7 +14,7 @@ concurrency:
 
 env:
   RG: rg-stylist-dev
-  ACR: myuniquebioregistry
+  ACR: ${{ vars.ACR_NAME }}
   API: stylist-dev-api
   MIGRATE: stylist-dev-migrate
 
@@ -42,6 +41,7 @@ jobs:
       - run: bash scripts/check-secrets.sh
       - run: pnpm lint
       - run: pnpm typecheck
+      - run: pnpm --filter @stylist/mobile typecheck
       # Shop-page extraction tests run in a real Chromium.
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test
@@ -68,6 +68,10 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     environment: dev
+    # Only this job may ask Azure for a sign-in token (OIDC); pull requests never can.
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

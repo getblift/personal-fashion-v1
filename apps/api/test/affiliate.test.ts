@@ -84,6 +84,12 @@ describe('click and postback routes', () => {
     expect([a.statusCode, b.statusCode]).toEqual([422, 422]);
     expect((b.json() as { code: string }).code).toBe('unsupported_myntra');
   });
+  it('limits clicks per address', async () => {
+    const { app } = server();
+    const codes = new Set<number>();
+    for (let i = 0; i < 61; i++) codes.add((await app.inject({ method: 'POST', url: '/v1/clicks', payload: { store: 'amazon' } })).statusCode);
+    expect([...codes]).toEqual([200, 429]);
+  });
   it('unknown /go IDs are 404, not an open redirect', async () => {
     const { app } = server();
     expect((await app.inject({ method: 'GET', url: '/go/not-a-uuid' })).statusCode).toBe(404);

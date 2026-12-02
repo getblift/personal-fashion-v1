@@ -23,7 +23,7 @@ describe('model try-on before sign-in', () => {
     const { app, blobs, renders } = setup();
     const send = (device: string, garments = [ITEM]) => app.inject({ method: 'POST', url: '/v1/model-try-on', headers: { 'x-device-id': device }, payload: { model: 'men', garments } });
     expect((await send(DEV)).statusCode).toBe(503); // no model photo yet
-    await blobs.put('models/men.jpg', JPEG);
+    await blobs.put('products/models/men.jpg', JPEG);
     const first = await send(DEV);
     expect(first.statusCode).toBe(200);
     expect(first.json()).toMatchObject({ cached: false });
@@ -36,6 +36,17 @@ describe('model try-on before sign-in', () => {
     const second = await send(DEV, [other]);
     expect(second.statusCode).toBe(429);
     expect(second.json()).toMatchObject({ code: 'sign_in' });
+  });
+  it('made-up device IDs from one address stop after 3 new renders a day', async () => {
+    const { app, blobs } = setup();
+    await blobs.put('products/models/men.jpg', JPEG);
+    const codes: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const dev = `aaaaaaaa-bbbb-4ccc-8ddd-00000000000${i}`;
+      const look = Buffer.concat([JPEG, Buffer.from([i])]).toString('base64');
+      codes.push((await app.inject({ method: 'POST', url: '/v1/model-try-on', headers: { 'x-device-id': dev }, payload: { model: 'men', garments: [look] } })).statusCode);
+    }
+    expect(codes).toEqual([200, 200, 200, 429, 429]);
   });
   it('needs a device ID and a model choice', async () => {
     const { app } = setup();
