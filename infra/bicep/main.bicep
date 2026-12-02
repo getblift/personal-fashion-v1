@@ -108,6 +108,17 @@ param visionModelVersion string = '2025-08-07'
 @description('Thousands of tokens per minute for the vision deployment.')
 param visionCapacity int = 100
 
+// Shopping links (mobile app). 'unset' leaves that store's links untracked.
+@description('Amazon Associates tracking ID, e.g. blift-21.')
+param amazonAssociateTag string = 'unset'
+@description('Flipkart affiliate ID (affid).')
+param flipkartAffid string = 'unset'
+@description('Network deep-link template for Ajio, with {url} and {subid}.')
+param ajioDeeplinkTemplate string = 'unset'
+@secure()
+@description('Shared secret affiliate networks send with each sale postback (?token=).')
+param affiliatePostbackToken string = ''
+
 @secure()
 @description('Postgres connection string for an outside database. Ignored when createPostgres is true.')
 param databaseUrl string = ''
@@ -335,6 +346,7 @@ var commonSecrets = [
   { name: 'database-url', value: empty(dbUrl) ? 'unset' : dbUrl }
   { name: 'pubsub-connection', value: pubsub.listKeys().primaryConnectionString }
   { name: 'posthog-api-key', value: empty(posthogApiKey) ? 'unset' : posthogApiKey }
+  { name: 'affiliate-postback-token', value: empty(affiliatePostbackToken) ? 'unset' : affiliatePostbackToken }
 ]
 var commonEnv = [
   { name: 'APP_ENV', value: env }
@@ -354,6 +366,11 @@ var commonEnv = [
   { name: 'ENTRA_TENANT_ID', value: entraTenantId }
   { name: 'ENTRA_ISSUER', value: empty(entraTenantId) ? '' : 'https://${entraTenantId}.ciamlogin.com/${entraTenantId}/v2.0' }
   { name: 'ENTRA_AUDIENCE', value: entraAudience }
+  { name: 'PUBLIC_URL', value: 'https://${name}-api.${acaEnv.properties.defaultDomain}' }
+  { name: 'AMAZON_ASSOCIATE_TAG', value: amazonAssociateTag }
+  { name: 'FLIPKART_AFFID', value: flipkartAffid }
+  { name: 'AJIO_DEEPLINK_TEMPLATE', value: ajioDeeplinkTemplate }
+  { name: 'AFFILIATE_POSTBACK_TOKEN', secretRef: 'affiliate-postback-token' }
 ]
 var registries = usesAcr ? [ { server: acrServer, identity: identity.id } ] : []
 // Microsoft's placeholder image listens on port 80 and has no health routes.

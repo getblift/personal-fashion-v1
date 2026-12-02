@@ -151,7 +151,9 @@ export function registerMe(app: FastifyInstance, deps: MeDeps, limiter: DailyLim
     }
     req.log.info({ user: userKey(user).slice(0, 8), photo: fingerprint(photo), bytes: photo.length }, 'profile photo saved');
     await trackServer(tracking, userKey(user), req, 'photo_uploaded', { bytes: photo.length });
-    return { ok: true };
+    // Skin depth measured from the photo, so the app can preselect it ("What we see").
+    const skin = reference?.facts?.skin;
+    return { ok: true, ...(skin ? { skin: { ita: skin.ita, depth: skin.depth } } : {}) };
   });
 
   app.put('/v1/me/consent', async (req, reply) => {

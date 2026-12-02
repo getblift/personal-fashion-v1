@@ -29,18 +29,22 @@ run('database', () => {
   }
 
   it('applies migrations once, rolls back, and re-applies', async () => {
-    expect(await migrateUp(pool)).toEqual(['0001_init']);
+    expect(await migrateUp(pool)).toEqual(['0001_init', '0002_affiliate']);
     expect(await migrateUp(pool)).toEqual([]);
+    expect(await migrateDown(pool)).toBe('0002_affiliate');
+    const c = await pool.query("SELECT to_regclass('public.affiliate_clicks') AS t");
+    expect(c.rows[0].t).toBeNull();
     expect(await migrateDown(pool)).toBe('0001_init');
     const t = await pool.query("SELECT to_regclass('public.users') AS t");
     expect(t.rows[0].t).toBeNull();
-    expect(await migrateUp(pool)).toEqual(['0001_init']);
+    expect(await migrateUp(pool)).toEqual(['0001_init', '0002_affiliate']);
   });
 
   it('two migrators at once apply the migration exactly once', async () => {
     await migrateDown(pool);
+    await migrateDown(pool);
     const [a, b] = await Promise.all([migrateUp(pool), migrateUp(pool)]);
-    expect([...a, ...b]).toEqual(['0001_init']);
+    expect([...a, ...b].sort()).toEqual(['0001_init', '0002_affiliate']);
   });
 
   it('grants monthly credits only once per period', async () => {

@@ -27,6 +27,15 @@ export const Profile = z.object({
   undertone: z.enum(['warm', 'cool', 'neutral']).optional(),
   palette: z.string().max(40).optional(), // e.g. "cool_winter", confirmed by the user
   city: z.string().max(80).optional(),
+  // Onboarding (mobile app): confirmed by the user, all optional.
+  frame: z.enum(['shoulders_wider', 'balanced', 'hips_wider']).optional(),
+  torso: z.enum(['longer_torso', 'balanced', 'longer_legs']).optional(),
+  build: z.enum(['lean', 'average', 'fuller']).optional(),
+  contrast: z.enum(['low', 'medium', 'high']).optional(),
+  usualSize: z.enum(['XS', 'S', 'M', 'L', 'XL', 'XXL']).optional(),
+  troubleSpots: z.record(z.enum(['shoulders', 'chest', 'waist', 'hips', 'thighs']), z.enum(['tight', 'loose'])).optional(),
+  feel: z.array(z.string().min(1).max(30)).max(2).optional(),
+  feelText: z.string().max(200).optional(),
 });
 export type Profile = z.infer<typeof Profile>;
 
@@ -97,6 +106,8 @@ export const ClientEventName = z.enum([
   'browse_started', 'item_viewed', 'item_added', 'item_removed',
   'try_on_tapped', 'try_on_cancelled', 'result_viewed', 'result_saved', 'result_shared', 'result_rated',
   'error_shown',
+  // Shopping (mobile app): store buttons, shares into Blift, Buy taps.
+  'store_opened', 'product_shared', 'product_share_failed', 'buy_tapped',
 ]);
 export type ClientEventName = z.infer<typeof ClientEventName>;
 

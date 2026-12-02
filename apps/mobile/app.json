@@ -1,0 +1,60 @@
+{
+  "expo": {
+    "name": "Blift",
+    "slug": "blift",
+    "scheme": "blift",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#FBF8F1",
+    "splash": {
+      "backgroundColor": "#12233F"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "app.blift",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Choose a full-length photo so Blift can show clothes on you.",
+        "NSCameraUsageDescription": "Take a full-length photo so Blift can show clothes on you."
+      }
+    },
+    "android": {
+      "package": "app.blift",
+      "adaptiveIcon": {
+        "backgroundColor": "#12233F",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-font",
+      "expo-web-browser",
+      "expo-secure-store",
+      [
+        "expo-share-intent",
+        {
+          "iosActivationRules": {
+            "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
+            "NSExtensionActivationSupportsText": true
+          },
+          "androidIntentFilters": [
+            "text/*"
+          ]
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose a full-length photo so Blift can show clothes on you."
+        }
+      ],
+      "expo-asset"
+    ]
+  }
+}

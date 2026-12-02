@@ -2,6 +2,7 @@ import { createPool, isDatabaseConfigured } from '@stylist/db';
 import { AzureOpenAIReasoner, FluxImageGenerator, managedIdentityTokenProvider, OpenRouterReasoner } from '@stylist/model-gateway';
 import { analyticsFromEnv } from '@stylist/telemetry';
 import { HttpVisionClient, limitsFromEnv } from './identity.js';
+import { affiliateConfigFromEnv, MemoryAffiliateStore, PgAffiliateStore } from './affiliate.js';
 import { googleVerifier } from './auth.js';
 import { AzureBlobStore } from './blob.js';
 import { buildServer } from './server.js';
@@ -64,6 +65,14 @@ const app = buildServer({
     analytics,
     analyticsDefault,
   },
+  affiliate: {
+    config: affiliateConfigFromEnv(process.env),
+    // Without a database, clicks are kept in memory (dev only; lost on restart).
+    store: pool ? new PgAffiliateStore(pool) : new MemoryAffiliateStore(),
+    publicUrl: process.env.PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 8080}`,
+  },
+  products: {},
+  modelTryOn: { ...pipeline, blobs, maxGarments },
 });
 
 const port = Number(process.env.PORT ?? 8080);

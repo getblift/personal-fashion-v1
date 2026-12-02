@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 const PLATFORM_FREE = ['packages/contracts/**', 'packages/core/**'];
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**', 'infra/**'] },
+  { ignores: ['**/dist/**', '**/dist-web/**', '**/node_modules/**', '**/.expo/**', 'infra/**'] },
   js.configs.recommended,
   {
     files: ['**/*.mjs'],
@@ -29,4 +29,6 @@ export default tseslint.config(
       ],
     },
   },
+  // React Native loads images and platform-only modules with require().
+  { files: ['apps/mobile/**'], rules: { '@typescript-eslint/no-require-imports': 'off' } },
 );
