@@ -34,6 +34,8 @@ export interface State {
   occasion: (typeof OCCASIONS)[number];
   occTxt: string;
   slots: Partial<Record<SlotName, Item>>;
+  /** A shared link we couldn't read: the shopper adds a screenshot and says which piece it is. */
+  pendingLink: { url: string; store: StoreId; storeName: string } | null;
   feedPos: number;
   toast: string;
   photo: string; // local URI, 'sample', or ''
@@ -55,7 +57,7 @@ export interface State {
 }
 
 export const INITIAL: State = {
-  i: 0, shopFor: 'men', deck: 0, loves: [], stores: [], collect: true, occasion: 'Office', occTxt: '', slots: {}, feedPos: 0, toast: '',
+  i: 0, shopFor: 'men', deck: 0, loves: [], stores: [], collect: true, occasion: 'Office', occTxt: '', slots: {}, pendingLink: null, feedPos: 0, toast: '',
   photo: '', extra: [], photoChecks: 0, photoError: '', photoUp: 'none',
   frame: '', torso: '', build: '', contrast: '', tone: 4, under: 'Not sure', toneFromPhoto: false,
   cm: 178, unit: 'cm', size: '', areas: {}, fit: 'Regular',

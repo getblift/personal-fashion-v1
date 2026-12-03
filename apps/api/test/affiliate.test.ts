@@ -135,6 +135,13 @@ describe('product previews', () => {
     expect(p.image).toBe(`data:image/jpeg;base64,${jpeg.toString('base64')}`);
     expect(calls).toHaveLength(3);
   });
+  it('reads Amazon pages that have no preview tags', async () => {
+    const fetchImpl = (async (url: string) => url.includes('amazon.in/dp')
+      ? new Response('<title>Amazon.in</title><span id="productTitle" class="a"> Men Slim Fit  Cotton Shirt </span><img data-old-hires="https://m.media-amazon.com/images/I/x.jpg">')
+      : new Response(Buffer.from([0xff, 0xd8, 0xff]), { headers: { 'content-type': 'image/jpeg' } })) as unknown as typeof fetch;
+    const p = await resolveProduct('https://www.amazon.in/dp/B0X', { fetchImpl });
+    expect(p).toMatchObject({ title: 'Men Slim Fit Cotton Shirt', slot: 'Top' });
+  });
   it('never follows a redirect off the store, and never fetches images from other hosts', async () => {
     const offsite = (async () => new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest' } })) as unknown as typeof fetch;
     await expect(resolveProduct('https://www.ajio.com/p/1', { fetchImpl: offsite })).rejects.toThrow();

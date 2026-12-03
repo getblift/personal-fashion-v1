@@ -101,8 +101,15 @@ export async function resolveProduct(url: string, deps: PreviewDeps = {}): Promi
   const finalUrl = page.url && page.url.startsWith('https://') ? page.url : url;
   const store = storeOf(finalUrl);
   const html = (await readCapped(page, max)).toString('utf8');
-  const title = metaTag(html, 'og:title') ?? /<title[^>]*>([^<]{1,300})<\/title>/i.exec(html)?.[1]?.trim() ?? '';
-  const imageUrl = metaTag(html, 'og:image') ?? metaTag(html, 'twitter:image');
+  // Preview tags first, then each store's own markup (Amazon has no og:image on product pages).
+  const title = metaTag(html, 'og:title')
+    ?? /<span[^>]+id=["']productTitle["'][^>]*>([\s\S]{1,400}?)<\/span>/i.exec(html)?.[1]?.replace(/\s+/g, ' ').trim()
+    ?? metaTag(html, 'title')
+    ?? /<title[^>]*>([^<]{1,300})<\/title>/i.exec(html)?.[1]?.trim() ?? '';
+  const imageUrl = metaTag(html, 'og:image') ?? metaTag(html, 'twitter:image')
+    ?? /data-old-hires=["'](https:[^"']+)["']/i.exec(html)?.[1]
+    ?? /"hiRes":"(https:[^"]+)"/.exec(html)?.[1]
+    ?? null;
   if (!title || !imageUrl) throw new Error('no preview');
   const priceRaw = metaTag(html, 'product:price:amount') ?? metaTag(html, 'og:price:amount');
   const price = priceRaw && Number.isFinite(Number(priceRaw.replace(/[, ]/g, ''))) ? Number(priceRaw.replace(/[, ]/g, '')) : null;

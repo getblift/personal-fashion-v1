@@ -1,15 +1,45 @@
 // Step 5: go shopping. Open a store from here, share a piece back to Blift, watch the slots fill.
 import * as Clipboard from 'expo-clipboard';
+import * as ImagePicker from 'expo-image-picker';
+import { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { STORE_LOGO } from '../brand';
 import { DEMO, openStore } from '../api';
 import { GarmentIcon } from '../garments';
 import { Panel } from '../Panel';
-import { addFromShare, FEEDS, feedItem, place } from '../shop';
+import { imageDataUrl } from '../preview';
+import { addFromShare, addItem, FEEDS, feedItem, place } from '../shop';
 import { LIVE_STORES, OCCASIONS, STORES } from '../steps';
 import { listJoin, piecesGot, ready, useApp, type SlotName } from '../state';
 import { C, F, T } from '../theme';
 import { Btn, Chip, Chips, Lab, Lnk, T1 } from '../ui';
+
+type Piece = SlotName | 'Dress';
+
+/** A shared link the store wouldn't let us read: keep it for Buy, take the photo from a screenshot. */
+function PendingLink() {
+  const { S, set } = useApp();
+  const [piece, setPiece] = useState<Piece | null>(null);
+  const p = S.pendingLink;
+  if (!p) return null;
+  const add = async () => {
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 1 });
+    if (r.canceled || !r.assets[0] || !piece) return;
+    const image = await imageDataUrl(r.assets[0].uri);
+    addItem({ store: p.store, url: p.url, title: `${piece} from ${p.storeName}`, image, price: null, slot: piece }, S, set);
+    setPiece(null);
+  };
+  return (
+    <View style={st.pending}>
+      <Text style={st.pendTitle}>{`Item from ${p.storeName}`}</Text>
+      <Text style={st.pendText}>{p.storeName} didn't let us read this product's photo. Take a screenshot of it in the store's app, then add it here. Buy will still open this exact product.</Text>
+      <Lab style={{ marginBottom: 6, marginTop: 4 }}>Which piece is it?</Lab>
+      <Chips>{(['Top', 'Bottom', 'Layer', 'Shoes', 'Dress'] as const).map((k) => <Chip key={k} label={k} on={piece === k} onPress={() => setPiece(k)} />)}</Chips>
+      <Btn style={{ marginTop: 10 }} disabled={!piece} onPress={() => void add()}>Add a screenshot</Btn>
+      <Lnk onPress={() => set({ pendingLink: null })}>Cancel</Lnk>
+    </View>
+  );
+}
 
 export function Shop() {
   const { S, set, go, later } = useApp();
@@ -83,6 +113,7 @@ export function Shop() {
           <Chips>{OCCASIONS.map((o) => <Chip key={o} label={o} on={S.occasion === o} onPress={() => set({ occasion: o })} />)}</Chips>
           <TextInput style={[st.tin, { marginTop: 6 }]} value={S.occTxt} onChangeText={(t) => set({ occTxt: t })} placeholder="Or describe it" placeholderTextColor={C.mute} />
         </View>
+        <PendingLink />
         <View style={st.slots}>{(['Top', 'Bottom', 'Layer', 'Shoes'] as const).map(slot)}</View>
       </>}
       foot={<>
@@ -96,6 +127,9 @@ export function Shop() {
 }
 
 const st = StyleSheet.create({
+  pending: { backgroundColor: '#fff', borderWidth: 1, borderColor: C.gold, borderRadius: 20, padding: 14, gap: 4 },
+  pendTitle: { fontFamily: F.semibold, fontSize: 15, color: C.ink },
+  pendText: { fontFamily: F.regular, fontSize: 13, lineHeight: 19, color: C.mute },
   live: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#fff', borderWidth: 1, borderColor: C.pline, borderRadius: 12, paddingVertical: 4, paddingHorizontal: 10 },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.good },
   liveText: { flex: 1, fontFamily: F.regular, fontSize: 13, color: C.ink },
