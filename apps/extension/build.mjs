@@ -8,7 +8,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 const here = new URL('.', import.meta.url).pathname;
 const out = `${here}dist`;
 const apiUrl = (process.env.API_URL ?? 'https://stylist-dev-api.bravedesert-72f1d4aa.eastus2.azurecontainerapps.io').replace(/\/$/, '');
-const clientId = process.env.GOOGLE_CLIENT_ID ?? 'SET_GOOGLE_CLIENT_ID.apps.googleusercontent.com';
+const clientId = process.env.GOOGLE_CLIENT_ID ?? '443534643414-s7f6fu4aggijs8365k9eu0d15n6c9uce.apps.googleusercontent.com';
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
