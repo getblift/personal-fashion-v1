@@ -1,4 +1,5 @@
 // Side panel: sign-in, profile + photo, and the shopping list with try-on.
+import { isProductImage } from '@stylist/site-adapters';
 import type { ShopSession, ViewedItem } from './types.js';
 
 declare const __API_URL__: string;
@@ -213,7 +214,10 @@ $('occasion').onchange = async () => saveSession({ ...(await getSession()), occa
 $('prompt').onchange = async () => saveSession({ ...(await getSession()), prompt: $<HTMLInputElement>('prompt').value });
 
 async function renderItems(): Promise<void> {
-  const { items = [] } = (await chrome.storage.local.get('items')) as { items?: ViewedItem[] };
+  const { items: stored = [] } = (await chrome.storage.local.get('items')) as { items?: ViewedItem[] };
+  // Trays saved by older versions may hold a store logo collected from a home or search page.
+  const items = stored.filter((i) => isProductImage(i.imageUrl, i.marketplace));
+  if (items.length !== stored.length) { await chrome.storage.local.set({ items }); return; }
   const box = $('items'); box.textContent = '';
   $('empty').classList.toggle('hidden', items.length > 0);
   for (const it of items) {

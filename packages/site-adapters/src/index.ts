@@ -117,10 +117,41 @@ function galleryImages(doc: Document, m: Marketplace, ld: JsonLdProduct | undefi
   return out;
 }
 
+/**
+ * Is this address a single product's page? Home, search and category pages also carry a title and
+ * a preview image (usually the store's logo), so they must never be read as a product.
+ */
+export function isProductPage(url: URL, m: Marketplace): boolean {
+  const p = url.pathname;
+  if (m === 'amazon') return /\/(?:dp|gp\/product)\/[A-Z0-9]{10}/i.test(p);
+  if (m === 'myntra') return /\/\d{5,}\/buy\/?$/.test(p);
+  if (m === 'flipkart') return /\/p\/itm[a-z0-9]+/i.test(p);
+  if (m === 'ajio') return /\/p\/[a-z0-9_]+/i.test(p);
+  return true;
+}
+
+/**
+ * Could this image be the product photo? Refuses logos, icons, sprites and vector art, and on each
+ * store anything outside the folders where that store keeps product photos (Myntra's logo and
+ * app icon live on constant.myntassets.com; its product photos under assets.myntassets.com/.../assets/images/).
+ */
+export function isProductImage(src: string, m: Marketplace): boolean {
+  let u: URL;
+  try { u = new URL(src); } catch { return false; }
+  const path = u.pathname.toLowerCase();
+  if (/\.(svg|ico|gif)$/.test(path) || /(^|[/_.-])(logo|logos|favicon|icon|icons|sprite|sprites|banner|placeholder)([/_.-]|$)/.test(path)) return false;
+  if (m === 'myntra') return u.hostname === 'assets.myntassets.com' && path.includes('/assets/images/');
+  if (m === 'amazon') return /(^|\.)(media-amazon\.com|ssl-images-amazon\.com)$/.test(u.hostname) && path.includes('/images/i/');
+  if (m === 'flipkart') return /(^|\.)flixcart\.com$/.test(u.hostname) && path.includes('/image/');
+  if (m === 'ajio') return /(^|\.)ajio\.com$/.test(u.hostname) || /(^|\.)jiocommerce\.io$/.test(u.hostname);
+  return true;
+}
+
 /** Returns null when the page is not a product page we can read. */
 export function extractProduct(doc: Document, href: string): Product | null {
   const url = new URL(href);
   const m = marketplaceOf(url);
+  if (!isProductPage(url, m)) return null;
   const ld = jsonLdProduct(doc);
   const offers = Array.isArray(ld?.offers) ? ld?.offers[0] : ld?.offers;
   const o = (offers ?? {}) as { price?: unknown; priceCurrency?: unknown };
@@ -149,6 +180,10 @@ export function extractProduct(doc: Document, href: string): Product | null {
 
   // Amazon search and category pages have neither a title element nor product JSON-LD.
   if (!title || !imageUrl) return null;
+  // Never a logo or icon as the product photo; the page is skipped instead.
+  let mainImage: string;
+  try { mainImage = new URL(imageUrl, url).href; } catch { return null; }
+  if (!isProductImage(mainImage, m)) return null;
   if (m === 'amazon' && !doc.querySelector('#productTitle') && !ld) return null;
 
   const product: Product = {
@@ -156,7 +191,7 @@ export function extractProduct(doc: Document, href: string): Product | null {
     url: url.origin + url.pathname,
     externalId: externalIdOf(url, m),
     title: title.slice(0, 300),
-    imageUrl: new URL(imageUrl, url).href,
+    imageUrl: mainImage,
   };
   if (brand) product.brand = brand.slice(0, 120);
   if (price !== undefined) product.price = price;
@@ -167,7 +202,7 @@ export function extractProduct(doc: Document, href: string): Product | null {
   for (const raw of galleryImages(doc, m, ld)) {
     let abs: string;
     try { abs = new URL(raw, url).href; } catch { continue; }
-    if (!abs.startsWith('https://')) continue;
+    if (!abs.startsWith('https://') || !isProductImage(abs, m)) continue;
     const key = amazonFullSize(abs);
     if (seen.has(key)) continue;
     seen.add(key); alts.push(abs);

@@ -58,17 +58,33 @@ describe('site adapters', () => {
     expect(await extract(html, 'https://www.amazon.in/s?k=blazer')).toBeNull();
   });
 
+  it('never takes the Myntra logo or a non-product page as a product', async () => {
+    const LOGO = 'https://constant.myntassets.com/web/assets/img/icon.5d108c858a0db793700f0be5d3ad1e120a01a500_2021.png';
+    const og = (img: string) => `<meta property="og:title" content="Myntra"><meta property="og:image" content="${img}">`;
+    // Home, search and category pages: skipped whatever they carry.
+    expect(await extract(og('https://assets.myntassets.com/h_720,q_90,w_540/v1/assets/images/12345678/2024/1/1/a.jpg'), 'https://www.myntra.com/')).toBeNull();
+    expect(await extract(og('https://assets.myntassets.com/h_720,q_90,w_540/v1/assets/images/12345678/2024/1/1/a.jpg'), 'https://www.myntra.com/men-shirts')).toBeNull();
+    expect(await extract(og('https://assets.myntassets.com/h_720,q_90,w_540/v1/assets/images/12345678/2024/1/1/a.jpg'), 'https://www.flipkart.com/search?q=shirt')).toBeNull();
+    // A product page whose only image is the logo: skipped, not saved with the logo.
+    expect(await extract(og(LOGO), 'https://www.myntra.com/shirts/roadster/shirt/12345678/buy')).toBeNull();
+    expect(await extract(og('https://assets.myntassets.com/assets/images/logo.svg'), 'https://www.myntra.com/shirts/x/y/12345678/buy')).toBeNull();
+    // Gallery: logo and icon images are dropped, product photos kept.
+    const ld = { '@type': 'Product', name: 'Shirt', image: ['https://assets.myntassets.com/h_720,q_90,w_540/v1/assets/images/12345678/2024/1/1/a.jpg', LOGO, 'https://assets.myntassets.com/h_720,q_90,w_540/v1/assets/images/12345678/2024/1/1/b.jpg'] };
+    expect(await extract(`<script type="application/ld+json">${JSON.stringify(ld)}</script>`, 'https://www.myntra.com/shirts/x/y/12345678/buy'))
+      .toMatchObject({ imageUrl: 'https://assets.myntassets.com/h_720,q_90,w_540/v1/assets/images/12345678/2024/1/1/a.jpg', altImageUrls: ['https://assets.myntassets.com/h_720,q_90,w_540/v1/assets/images/12345678/2024/1/1/b.jpg'] });
+  });
+
   it('JSON-LD product on any site (e.g. Myntra)', async () => {
     const ld = { '@context': 'https://schema.org', '@type': 'Product', name: 'Floral A-Line Dress', brand: { name: 'W' },
-      image: ['https://assets.myntassets.com/a.jpg'], offers: { price: '1499', priceCurrency: 'INR' } };
+      image: ['https://assets.myntassets.com/h_720,q_90,w_540/v1/assets/images/12345678/2024/1/1/a.jpg'], offers: { price: '1499', priceCurrency: 'INR' } };
     const html = `<script type="application/ld+json">${JSON.stringify(ld)}</script>`;
     expect(await extract(html, 'https://www.myntra.com/dresses/w/w-floral-dress/12345678/buy')).toMatchObject({
       marketplace: 'myntra', externalId: '12345678', title: 'Floral A-Line Dress', brand: 'W', price: 1499, currency: 'INR',
-      imageUrl: 'https://assets.myntassets.com/a.jpg',
+      imageUrl: 'https://assets.myntassets.com/h_720,q_90,w_540/v1/assets/images/12345678/2024/1/1/a.jpg',
     });
-    const two = html.replace('"https://assets.myntassets.com/a.jpg"', '"https://assets.myntassets.com/a.jpg","https://assets.myntassets.com/b.jpg"');
+    const two = html.replace('"https://assets.myntassets.com/h_720,q_90,w_540/v1/assets/images/12345678/2024/1/1/a.jpg"', '"https://assets.myntassets.com/h_720,q_90,w_540/v1/assets/images/12345678/2024/1/1/a.jpg","https://assets.myntassets.com/h_720,q_90,w_540/v1/assets/images/12345678/2024/1/1/b.jpg"');
     expect(await extract(two, 'https://www.myntra.com/dresses/w/w-floral-dress/12345678/buy'))
-      .toMatchObject({ altImageUrls: ['https://assets.myntassets.com/b.jpg'] });
+      .toMatchObject({ altImageUrls: ['https://assets.myntassets.com/h_720,q_90,w_540/v1/assets/images/12345678/2024/1/1/b.jpg'] });
   });
 
   it('falls back to Open Graph tags', async () => {
