@@ -55,3 +55,17 @@ describe('Google ID tokens (mobile sign-in)', () => {
     expect(certFetches()).toBe(1);
   });
 });
+
+describe('Google access tokens (Chrome extension)', () => {
+  const EXT = '999-ext.apps.googleusercontent.com';
+  const info = (b: object) => (async (url: string) => url.includes('tokeninfo')
+    ? new Response(JSON.stringify(b)) : new Response('{}', { status: 500 })) as unknown as typeof fetch;
+  it('accepts a token issued to our extension client', async () => {
+    const v = googleVerifier(info({ aud: EXT, azp: EXT, sub: '7', email: 'A@b.com', email_verified: 'true', expires_in: '3000' }), 60_000, { clientIds: [WEB, EXT], now: () => NOW });
+    expect(await v('ya29.token')).toEqual({ id: 'google:7', email: 'a@b.com' });
+  });
+  it('refuses an access token issued to some other app', async () => {
+    const v = googleVerifier(info({ aud: 'other.apps.googleusercontent.com', sub: '7', email: 'a@b.com', email_verified: 'true', expires_in: '3000' }), 60_000, { clientIds: [WEB, EXT], now: () => NOW });
+    expect(await v('ya29.token')).toBeNull();
+  });
+});

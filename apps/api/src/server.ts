@@ -19,6 +19,8 @@ export interface ServerDeps {
   affiliate?: AffiliateDeps;
   /** Link previews for products shared into the app. */
   products?: PreviewDeps & { now?: () => number };
+  /** Origins allowed to call with CORS (the Chrome extension). */
+  extensionOrigins?: string[];
   /** Pre-sign-in try-on on a model (onboarding). */
   modelTryOn?: ModelTryOnDeps;
 }
@@ -79,6 +81,22 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
   const limiter = createDailyLimiter(deps.tryOn?.dailyLimit ?? 30, deps.tryOn?.now);
   if (deps.tryOn) registerTryOn(app, deps.tryOn, limiter);
+  // The Chrome extension calls the API from its own origin. With its host permission Chrome lets
+  // it through without CORS, but if a user limits the extension's site access ("on click"),
+  // Chrome falls back to CORS, so the extension's origin is allowed here too. Nothing else is.
+  const extensionOrigins = new Set(deps.extensionOrigins ?? ['chrome-extension://hpclhbchhihihiamgekdojdhpknhggna']);
+  app.addHook('onRequest', async (req, reply) => {
+    const origin = req.headers.origin;
+    if (!origin || !extensionOrigins.has(origin)) return;
+    reply.header('access-control-allow-origin', origin);
+    reply.header('vary', 'Origin');
+    if (req.method === 'OPTIONS') {
+      reply.header('access-control-allow-methods', 'GET, POST, PUT, OPTIONS');
+      reply.header('access-control-allow-headers', 'authorization, content-type, x-access-code, x-device-id');
+      reply.header('access-control-max-age', '600');
+      return reply.code(204).send();
+    }
+  });
   if (deps.me) registerMe(app, deps.me, limiter);
   if (deps.affiliate) registerAffiliate(app, deps.affiliate);
   if (deps.products) registerProducts(app, deps.products);

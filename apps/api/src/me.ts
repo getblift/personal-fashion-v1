@@ -78,6 +78,11 @@ export function registerMe(app: FastifyInstance, deps: MeDeps, limiter: DailyLim
   async function authenticate(req: FastifyRequest, reply: FastifyReply): Promise<User | null> {
     const coded = codeUser(req);
     if (coded) return coded;
+    // A wrong code is not an expired sign-in: say so, so testers don't keep retrying the same code.
+    if (typeof req.headers['x-access-code'] === 'string' && !req.headers.authorization) {
+      await reply.code(401).send({ error: 'That access code isn\'t right. Check it and try again.', code: 'bad_access_code' });
+      return null;
+    }
     const auth = req.headers.authorization;
     const token = auth?.startsWith('Bearer ') ? auth.slice(7) : '';
     const user = token ? await deps.verifier(token).catch(() => null) : null;

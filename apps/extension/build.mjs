@@ -7,7 +7,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
 const here = new URL('.', import.meta.url).pathname;
 const out = `${here}dist`;
-const apiUrl = (process.env.API_URL ?? 'https://stylist-dev-api.blacksmoke-1ec8eb0e.eastus2.azurecontainerapps.io').replace(/\/$/, '');
+const apiUrl = (process.env.API_URL ?? 'https://stylist-dev-api.bravedesert-72f1d4aa.eastus2.azurecontainerapps.io').replace(/\/$/, '');
 const clientId = process.env.GOOGLE_CLIENT_ID ?? 'SET_GOOGLE_CLIENT_ID.apps.googleusercontent.com';
 
 rmSync(out, { recursive: true, force: true });
@@ -19,21 +19,21 @@ await build({
   define: { __API_URL__: JSON.stringify(apiUrl) },
 });
 cpSync(`${here}static/sidepanel.html`, `${out}/sidepanel.html`);
-cpSync(`${here}static/icon128.png`, `${out}/icon128.png`);
+for (const size of [16, 32, 48, 128]) cpSync(`${here}static/icon${size}.png`, `${out}/icon${size}.png`);
 
 const shops = ['https://www.amazon.in/*', 'https://www.amazon.com/*', 'https://www.myntra.com/*', 'https://www.flipkart.com/*', 'https://www.ajio.com/*'];
 const imageHosts = ['https://m.media-amazon.com/*', 'https://images-na.ssl-images-amazon.com/*', 'https://assets.myntassets.com/*',
   'https://*.flixcart.com/*', 'https://assets.ajio.com/*'];
 const manifest = {
   manifest_version: 3,
-  name: 'Stylist – try clothes on you',
-  short_name: 'Stylist',
+  name: 'Blift – clip it, style it, try it on',
+  short_name: 'Blift',
   version: JSON.parse(readFileSync(`${here}package.json`, 'utf8')).version,
-  description: 'Collects the clothes you look at while shopping and shows them on you.',
+  description: 'Clip the clothes you\'re torn on while shopping, then see them styled as an outfit, on you.',
   // Public key: fixes the extension ID (hpclhbchhihihiamgekdojdhpknhggna) for Google sign-in and storage CORS.
   key: readFileSync(`${here}static/public-key.txt`, 'utf8').trim(),
-  icons: { 128: 'icon128.png' },
-  action: { default_title: 'Open Stylist' },
+  icons: { 16: 'icon16.png', 32: 'icon32.png', 48: 'icon48.png', 128: 'icon128.png' },
+  action: { default_title: 'Open Blift', default_icon: { 16: 'icon16.png', 32: 'icon32.png' } },
   side_panel: { default_path: 'sidepanel.html' },
   background: { service_worker: 'background.js' },
   permissions: ['identity', 'storage', 'sidePanel'],

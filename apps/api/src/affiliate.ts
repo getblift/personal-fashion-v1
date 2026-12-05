@@ -228,9 +228,13 @@ export function registerAffiliate(app: FastifyInstance, deps: AffiliateDeps): vo
       throw err;
     }
     const id = randomUUID();
-    const link = affiliateUrl(store, target, id, deps.config);
-    const device = req.headers['x-device-id'];
     const source = typeof body.source === 'string' && /^[a-z_]{1,24}$/.test(body.source) ? body.source : 'app';
+    // Amazon's Associates agreement forbids affiliate links from browser extensions (client-side
+    // software) without Amazon's written approval, so extension taps on Amazon stay untracked.
+    const link = source.startsWith('extension') && store === 'amazon'
+      ? { url: new URL(target).toString(), tracked: false }
+      : affiliateUrl(store, target, id, deps.config);
+    const device = req.headers['x-device-id'];
     await deps.store.addClick({
       id, store, url: link.url, tracked: link.tracked,
       user: deps.identify ? await deps.identify(req).catch(() => null) : null,

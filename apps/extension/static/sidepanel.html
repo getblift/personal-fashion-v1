@@ -2,105 +2,352 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Stylist</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blift</title>
 <style>
-  :root { --bg:#fafaf8; --fg:#1d1d1b; --muted:#6b6b66; --line:#e2e1dc; --accent:#1f4e8c; --card:#fff; --ok:#2e7d32; --err:#c0392b; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#151514; --fg:#ecebe6; --muted:#a3a29b; --line:#33332f; --accent:#7fa8e0; --card:#1e1e1c; --ok:#7bc47f; --err:#ef7b6e; } }
+  /* ---------- Brand tokens (blift-logo-kit) ---------- */
+  :root {
+    --paper:#FBF8F1; --card:#FFFFFF; --ink:#161B26; --muted:#77715F; --line:rgba(22,27,38,.08);
+    --char:#282D28; --cream:#F1EBE0; --gold:#A98642; --gold-2:#BC9C62; --glow:rgba(188,156,98,.45);
+    --btn-bg:#282D28; --btn-fg:#F1EBE0;
+    --hero:linear-gradient(140deg,#F7EAD0 0%,#EBCB92 48%,#DCA57F 100%);
+    --hero-ink:#161B26;
+    --tint-1:#E5ECE0; --tint-2:#F4E3DB; --tint-3:#E0E7EF; --tint-4:#F1EBE0;
+    --ok:#3F7A4A; --err:#B4473A;
+    --shadow:0 1px 2px rgba(22,27,38,.04), 0 8px 24px rgba(22,27,38,.06);
+    --rail-bg:#282D28; --rail-fg:rgba(241,235,224,.55);
+    color-scheme:light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper:#151815; --card:rgba(241,235,224,.05); --ink:#F1EBE0; --muted:#A39D8C; --line:rgba(241,235,224,.09);
+      --btn-bg:#BC9C62; --btn-fg:#161B26; --glow:rgba(188,156,98,.55);
+      --hero:radial-gradient(120% 90% at 100% 0%,rgba(188,156,98,.55) 0%,rgba(188,156,98,0) 60%),linear-gradient(160deg,#2E342E,#1E221E);
+      --hero-ink:#F1EBE0;
+      --tint-1:#2A3229; --tint-2:#3A2E2B; --tint-3:#273039; --tint-4:#33302A;
+      --ok:#8CC79A; --err:#EE8A7C;
+      --shadow:0 1px 0 rgba(241,235,224,.04) inset, 0 10px 30px rgba(0,0,0,.35);
+      --rail-bg:rgba(241,235,224,.04);
+      color-scheme:dark;
+    }
+  }
+
+  /* ---------- Base ---------- */
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
-  header { display:flex; align-items:center; justify-content:space-between; padding:12px 14px; border-bottom:1px solid var(--line); }
-  header b { font-size:16px; }
-  #who { color:var(--muted); font-size:12px; }
-  nav { display:flex; border-bottom:1px solid var(--line); }
-  nav button { flex:1; padding:10px; border:0; background:none; color:var(--muted); font-weight:600; cursor:pointer; border-bottom:2px solid transparent; }
-  nav button.on { color:var(--fg); border-bottom-color:var(--accent); }
-  section { padding:14px; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:14px/1.45 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+         display:flex; flex-direction:column; -webkit-font-smoothing:antialiased; }
   .hidden { display:none !important; }
-  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
-  input, select, textarea { width:100%; padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); font:inherit; }
-  .btn { display:block; width:100%; margin-top:12px; padding:10px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-weight:600; cursor:pointer; }
-  .btn.secondary { background:none; color:var(--accent); border:1px solid var(--line); }
-  .btn:disabled { opacity:.55; cursor:default; }
-  .link { background:none; border:0; color:var(--accent); cursor:pointer; padding:0; font:inherit; font-size:12px; }
+  button { font:inherit; color:inherit; }
+  h1 { font-size:21px; line-height:1.2; letter-spacing:-.02em; margin:6px 0 0; font-weight:750; }
+  h2 { font-size:14px; margin:0; font-weight:700; letter-spacing:-.01em; }
+  .eyebrow { font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; opacity:.7; }
+  .sub { color:var(--muted); font-size:12px; margin:2px 0 0; }
+
+  /* ---------- Top bar ---------- */
+  .top { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; flex:none;
+         border-bottom:1px solid var(--line); background:color-mix(in srgb, var(--paper) 80%, transparent); backdrop-filter:blur(14px); }
+  .brand { display:flex; align-items:center; gap:8px; color:var(--ink); }
+  .brand svg { height:22px; width:auto; display:block; }
+  #who { font-size:11px; color:var(--muted); padding:5px 10px; border:1px solid var(--line); border-radius:999px; background:var(--card);
+         max-width:55%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  /* ---------- Shell: icon rail + main ---------- */
+  #app { flex:1; min-height:0; display:grid; grid-template-columns:60px 1fr; }
+  .rail-slot { position:relative; }
+  nav.rail { position:absolute; inset:0 auto 0 0; width:60px; z-index:5; display:flex; flex-direction:column; gap:6px; padding:12px 8px;
+             background:var(--rail-bg); backdrop-filter:blur(18px); overflow:hidden; transition:width .22s cubic-bezier(.2,.8,.2,1), box-shadow .22s; }
+  nav.rail:hover, nav.rail:focus-within { width:150px; box-shadow:12px 0 32px rgba(0,0,0,.18); }
+  nav.rail button { position:relative; display:flex; align-items:center; gap:12px; height:44px; padding:0 12px; border:0; border-radius:14px;
+                    background:none; color:var(--rail-fg); cursor:pointer; white-space:nowrap; font-weight:600; font-size:13px;
+                    transition:background .18s, color .18s; }
+  nav.rail button svg { flex:none; width:20px; height:20px; }
+  nav.rail button span { opacity:0; transition:opacity .15s; }
+  nav.rail:hover button span, nav.rail:focus-within button span { opacity:1; }
+  nav.rail button:hover { background:rgba(241,235,224,.08); color:#F1EBE0; }
+  nav.rail button.on { color:#F1EBE0; background:rgba(188,156,98,.18); }
+  nav.rail button.on::before { content:""; position:absolute; left:-8px; top:10px; bottom:10px; width:3px; border-radius:0 3px 3px 0;
+                               background:var(--gold-2); box-shadow:0 0 12px 2px var(--glow); }
+  nav.rail button.on svg { color:var(--gold-2); filter:drop-shadow(0 0 6px var(--glow)); }
+  @media (prefers-color-scheme: dark) { nav.rail { border-right:1px solid var(--line); } }
+
+  main.main { min-width:0; overflow-y:auto; overscroll-behavior:contain; }
+  section { padding:14px 14px 0; animation:rise .32s cubic-bezier(.2,.8,.2,1); }
+  #signin { flex:1; overflow-y:auto; padding-bottom:20px; }
+  @keyframes rise { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+
+  /* ---------- Hero card (one per screen) ---------- */
+  .hero { position:relative; overflow:hidden; border-radius:24px; padding:18px; background:var(--hero); color:var(--hero-ink); box-shadow:var(--shadow); }
+  .hero::after { content:""; position:absolute; right:-40px; top:-40px; width:140px; height:140px; border-radius:50%;
+                 background:radial-gradient(circle, rgba(255,255,255,.45), rgba(255,255,255,0) 70%); pointer-events:none; }
+  @media (prefers-color-scheme: dark) { .hero { border:1px solid rgba(188,156,98,.22); } .hero::after { opacity:.15; } }
+  .hero p { margin:8px 0 0; font-size:13px; opacity:.8; }
+
+  .clip { display:flex; align-items:center; gap:10px; margin-top:16px; padding:6px 6px 6px 14px; border-radius:999px;
+          background:rgba(255,255,255,.55); backdrop-filter:blur(8px); }
+  @media (prefers-color-scheme: dark) { .clip { background:rgba(241,235,224,.07); } }
+  .clip svg { flex:none; width:16px; height:16px; }
+  #trackLabel { flex:1; font-weight:600; font-size:13px; }
+  #trackHint { color:inherit; opacity:.7; margin-top:10px; }
+
+  /* ---------- Buttons ---------- */
+  .btn { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; height:48px; padding:0 18px; border:0; border-radius:999px;
+         background:var(--btn-bg); color:var(--btn-fg); font-weight:700; font-size:14px; cursor:pointer;
+         transition:transform .15s, box-shadow .2s, filter .2s; }
+  .btn:hover { box-shadow:0 8px 26px var(--glow); transform:translateY(-1px); }
+  .btn:active { transform:translateY(0) scale(.985); }
+  .btn:focus-visible, .link:focus-visible, .chip:focus-visible, .item:focus-visible { outline:2px solid var(--gold-2); outline-offset:2px; }
+  .btn:disabled { cursor:progress; color:transparent; position:relative; transform:none; box-shadow:none;
+                  background:linear-gradient(90deg,var(--btn-bg) 0%,var(--gold-2) 50%,var(--btn-bg) 100%) 0 0/200% 100%; animation:shimmer 1.2s linear infinite; }
+  @keyframes shimmer { to { background-position:-200% 0; } }
+  .btn.small { width:auto; height:36px; padding:0 16px; font-size:13px; }
+  .btn.secondary { background:var(--card); color:var(--ink); border:1px solid var(--line); }
+  .btn.secondary:hover { box-shadow:var(--shadow); }
+  .link { background:none; border:0; padding:0; color:var(--gold); cursor:pointer; font-size:12px; font-weight:600; }
+  @media (prefers-color-scheme: dark) { .link { color:var(--gold-2); } }
+  .link:hover { text-decoration:underline; text-underline-offset:3px; }
+
+  /* ---------- Status ---------- */
   .status { font-size:12px; color:var(--muted); margin-top:8px; min-height:16px; }
+  .status:empty { margin-top:0; min-height:0; }
   .status.ok { color:var(--ok); } .status.err { color:var(--err); }
+
+  /* ---------- Section headers & cards ---------- */
+  .sec-head { display:flex; align-items:baseline; justify-content:space-between; margin:20px 2px 10px; }
+  .sec-head h2 { font-size:16px; }
+  .card { margin-top:12px; padding:16px; border-radius:22px; background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow); }
+  @media (prefers-color-scheme: dark) { .card { backdrop-filter:blur(16px); } }
+  .card h2 + * { margin-top:10px; }
+
+  /* ---------- Inputs ---------- */
+  label.f { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 2px 6px; }
+  input, select { width:100%; height:44px; padding:0 16px; border:1px solid var(--line); border-radius:999px; background:var(--paper);
+                  color:var(--ink); font:inherit; outline:none; transition:border-color .15s, box-shadow .15s; }
+  input::placeholder { color:var(--muted); opacity:.8; }
+  input:focus, select:focus { border-color:var(--gold-2); box-shadow:0 0 0 4px rgba(188,156,98,.18); }
+  select { appearance:none; cursor:pointer; padding-right:40px;
+           background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6 8l4 4 4-4' fill='none' stroke='%23BC9C62' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+           background-repeat:no-repeat; background-position:right 14px center; background-size:16px; }
+  .row { display:flex; gap:8px; } .row > * { flex:1; min-width:0; }
+  .vh { position:absolute !important; width:1px; height:1px; opacity:0; pointer-events:none; }
+
+  /* ---------- Tray items (one repeating card pattern) ---------- */
+  .items { display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; }
+  .item { position:relative; border-radius:20px; overflow:hidden; background:var(--tint-1); cursor:pointer; padding:10px 10px 0;
+          transition:transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .18s; }
+  .item:nth-child(4n+2) { background:var(--tint-2); } .item:nth-child(4n+3) { background:var(--tint-3); } .item:nth-child(4n+4) { background:var(--tint-4); }
+  .item:hover { transform:translateY(-3px); box-shadow:0 12px 26px rgba(22,27,38,.12); }
+  .item:active { transform:scale(.98); }
+  .item img { width:100%; aspect-ratio:4/5; object-fit:contain; display:block; border-radius:14px; mix-blend-mode:multiply; }
+  @media (prefers-color-scheme: dark) { .item img { mix-blend-mode:normal; background:#F4F1EA; } }
+  .item .t { font-size:11px; font-weight:600; padding:8px 2px 10px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:.75; }
+  .item .x { position:absolute; top:8px; right:8px; width:26px; height:26px; border-radius:50%; border:0; padding:0; line-height:26px; font-size:15px;
+             background:rgba(22,27,38,.6); color:#fff; cursor:pointer; backdrop-filter:blur(6px); opacity:0; transform:scale(.8); transition:opacity .15s, transform .15s; }
+  .item:hover .x, .item .x:focus-visible { opacity:1; transform:none; }
+  .item.on { box-shadow:0 0 0 2.5px var(--gold-2), 0 10px 26px var(--glow); }
+  .item.on::after { content:""; position:absolute; top:8px; left:8px; width:26px; height:26px; border-radius:50%; background:var(--gold-2)
+                    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 10.5l3.2 3L15 7' fill='none' stroke='%23161B26' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/16px no-repeat;
+                    z-index:2; box-shadow:0 2px 10px var(--glow); animation:pop .22s cubic-bezier(.2,1.4,.4,1); }
+  @keyframes pop { from { transform:scale(.4); opacity:0; } to { transform:none; opacity:1; } }
+
+  .empty { display:flex; flex-direction:column; align-items:center; gap:6px; text-align:center; padding:26px 16px; border-radius:22px;
+           border:1.5px dashed color-mix(in srgb, var(--gold-2) 55%, transparent); color:var(--muted); font-size:13px; }
+  .empty b { color:var(--ink); font-size:14px; }
+  .empty svg { width:34px; height:34px; color:var(--gold-2); margin-bottom:2px; }
+
+  /* ---------- Sticky action dock ---------- */
+  .dock { position:sticky; bottom:0; margin:14px -14px 0; padding:12px 14px 14px; z-index:3;
+          background:linear-gradient(to top, var(--paper) 70%, color-mix(in srgb, var(--paper) 0%, transparent)); }
+  .dock .status { text-align:center; }
+
+  /* ---------- Try-on result ---------- */
+  #result:not(:empty) { margin-top:14px; padding:12px; border-radius:22px; background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow);
+                        animation:rise .4s cubic-bezier(.2,.8,.2,1); }
+  #result img { width:100%; border-radius:16px; display:block; }
+  #result a { display:inline-flex; align-items:center; height:34px; padding:0 14px; margin-top:10px; border-radius:999px; background:var(--btn-bg);
+              color:var(--btn-fg); font-size:12px; font-weight:700; text-decoration:none; }
+  #result .status { margin-top:10px; padding-top:10px; border-top:1px solid var(--line); color:var(--ink); font-size:12.5px; }
+
+  /* ---------- Profile ---------- */
+  .drop { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; margin-top:16px; min-height:150px; padding:14px;
+          border-radius:20px; border:1.5px dashed rgba(22,27,38,.25); background:rgba(255,255,255,.45); cursor:pointer; text-align:center;
+          transition:background .18s, transform .18s; }
+  .drop:hover { background:rgba(255,255,255,.7); transform:translateY(-1px); }
+  @media (prefers-color-scheme: dark) { .drop { border-color:rgba(241,235,224,.25); background:rgba(241,235,224,.05); } .drop:hover { background:rgba(241,235,224,.1); } }
+  .drop .plus { width:40px; height:40px; border-radius:50%; display:grid; place-items:center; background:var(--btn-bg); color:var(--btn-fg); font-size:22px; font-weight:400; }
+  .drop b { font-size:13px; margin-top:6px; } .drop small { font-size:11px; opacity:.7; }
+  #photoPreview { max-height:200px; max-width:100%; border-radius:14px; display:block; }
+  .drop:has(#photoPreview:not(.hidden)) .ph { display:none; }
+  #photoStatus { color:inherit; opacity:.75; }
+
   .chips { display:flex; flex-wrap:wrap; gap:6px; }
-  .chip { padding:5px 10px; border:1px solid var(--line); border-radius:999px; cursor:pointer; background:var(--card); font-size:13px; }
-  .chip.on { background:var(--accent); color:#fff; border-color:var(--accent); }
-  .tones { display:flex; gap:4px; }
-  .tone { flex:1; height:26px; border-radius:6px; cursor:pointer; border:2px solid transparent; }
-  .tone.on { border-color:var(--accent); }
-  .items { display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; margin-top:10px; }
-  .item { position:relative; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--card); cursor:pointer; }
-  .item.on { outline:3px solid var(--accent); }
-  .item img { width:100%; aspect-ratio:3/4; object-fit:contain; background:#fff; display:block; }
-  .item .t { font-size:11px; padding:4px 6px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .item .x { position:absolute; top:4px; right:4px; width:22px; height:22px; border-radius:50%; border:0; background:rgba(0,0,0,.55); color:#fff; cursor:pointer; line-height:22px; padding:0; }
-  .empty { color:var(--muted); font-size:13px; padding:16px 0; text-align:center; }
-  .row { display:flex; gap:8px; } .row > * { flex:1; }
-  #result img { width:100%; border-radius:8px; margin-top:10px; }
-  #photoPreview { max-height:160px; border-radius:8px; margin-top:8px; display:block; }
-  .toggle { display:flex; align-items:center; justify-content:space-between; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--card); margin-top:12px; }
+  .chip { height:34px; padding:0 14px; border:1px solid var(--line); border-radius:999px; cursor:pointer; background:var(--paper); font-size:12.5px; font-weight:600;
+          transition:background .15s, color .15s, border-color .15s, transform .12s; }
+  .chip:hover { border-color:var(--gold-2); }
+  .chip:active { transform:scale(.95); }
+  .chip.on { background:var(--btn-bg); color:var(--btn-fg); border-color:transparent; box-shadow:0 4px 14px var(--glow); }
+
+  .tones { display:flex; gap:6px; justify-content:space-between; }
+  .tone { width:26px; height:26px; flex:none; border-radius:50%; cursor:pointer; box-shadow:inset 0 0 0 1px rgba(0,0,0,.08); transition:transform .15s, box-shadow .15s; }
+  .tone:hover { transform:scale(1.12); }
+  .tone.on { transform:scale(1.15); box-shadow:0 0 0 2px var(--paper), 0 0 0 4px var(--gold-2), 0 4px 12px var(--glow); }
+
+  .signout { display:block; margin:6px auto 22px; color:var(--muted) !important; }
+
+  /* ---------- Sign-in ---------- */
+  .logo-badge { width:52px; height:52px; border-radius:16px; display:grid; place-items:center; background:#282D28; box-shadow:0 8px 20px rgba(40,45,40,.3); }
+  .logo-badge svg { width:52px; height:52px; display:block; border-radius:16px; }
+  .hero.big { padding:22px 20px 24px; }
+  .hero.big h1 { font-size:25px; margin-top:16px; }
+  .steps { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:12px 0 18px; }
+  .step { border-radius:18px; padding:12px 10px; background:var(--tint-1); transition:transform .18s; }
+  .step:nth-child(2) { background:var(--tint-2); } .step:nth-child(3) { background:var(--tint-3); }
+  .step:hover { transform:translateY(-2px); }
+  .step i { font-style:normal; display:grid; place-items:center; width:24px; height:24px; border-radius:50%; background:var(--btn-bg); color:var(--btn-fg); font-size:11px; font-weight:800; }
+  .step b { display:block; margin-top:10px; font-size:13px; } .step small { display:block; color:var(--muted); font-size:11px; line-height:1.35; margin-top:2px; }
+  #google svg { width:18px; height:18px; }
+  .alt { text-align:center; margin-top:14px; }
+  #codeBox { margin-top:10px; animation:rise .25s; }
+  #codeBox .row { align-items:center; }
+  #codeBox .row > .btn { flex:none; }
+
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } }
 </style>
 </head>
 <body>
-<header><b>Stylist</b><span id="who">Not signed in</span></header>
+<header class="top">
+  <div class="brand" aria-label="Blift">
+    <svg viewBox="-6 0 492 206" role="img" aria-label="blift"><g fill="currentColor" fill-rule="evenodd"><path d="M0,26 h30 V200 h-30 Z"/><path d="M0,138 a62,62 0 1,0 124,0 a62,62 0 1,0 -124,0 Z M30,138 a32,32 0 1,1 64,0 a32,32 0 1,1 -64,0 Z"/><path d="M152,26 h30 V200 h-30 Z"/><path d="M292,200 V84 A58,58 0 0,1 350,26 H362 v30 H350 A28,28 0 0,0 322,84 V200 Z"/><path d="M276,76 H352 v26 H276 Z"/><path d="M396,44 h30 V144 A26,26 0 0,0 452,170 H478 V200 H452 A56,56 0 0,1 396,144 Z"/><path d="M376,76 H458 v26 H376 Z"/></g><path d="M212,200 V68 A11,11 0 0,1 234,68 V77 C236,70 246,70 246,82 V200 Z M232.06,79.86 L235.94,82.14 L212,123.04 L212,114.13 Z" fill="#BC9C62" fill-rule="evenodd"/><path d="M229.51,4.39 Q227.00,27.98 242.73,33.13 Q226.28,32.08 221.48,49.97 Q223.09,31.52 207.27,26.87 Q223.81,27.41 229.51,4.39 Z" fill="#BC9C62"/></svg>
+  </div>
+  <span id="who">Not signed in</span>
+</header>
 
+<!-- ================= Sign in ================= -->
 <section id="signin">
-  <p>Sign in to save your profile and photo, and to try clothes on.</p>
-  <button class="btn" id="google">Sign in with Google</button>
+  <div class="hero big">
+    <div class="logo-badge"><svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="26" fill="#282D28"/><g transform="translate(64.0,65.28) scale(0.43869541182974015) translate(-77.525,-109.55)"><g fill="#F1EBE0" fill-rule="evenodd"><path d="M0,26 h30 V200 h-30 Z"/><path d="M0,138 a62,62 0 1,0 124,0 a62,62 0 1,0 -124,0 Z M30,138 a32,32 0 1,1 64,0 a32,32 0 1,1 -64,0 Z"/></g><path d="M136.89,19.62 Q133.58,50.92 154.68,57.79 Q132.62,56.36 126.23,80.10 Q128.34,55.61 107.12,49.41 Q129.30,50.16 136.89,19.62 Z" fill="#BC9C62"/></g></svg></div>
+    <h1>Can't decide?<br>Clip it. We'll style it.</h1>
+    <p>Save what you're torn on from Myntra, Ajio, Flipkart and Amazon, then see it as an outfit, on you.</p>
+  </div>
+
+  <div class="steps">
+    <div class="step"><i>1</i><b>Clip</b><small>Browse as usual. We collect what you linger on.</small></div>
+    <div class="step"><i>2</i><b>Style</b><small>Pick the ones you're torn on.</small></div>
+    <div class="step"><i>3</i><b>Try on</b><small>See it on you, then buy.</small></div>
+  </div>
+
+  <button class="btn" id="google"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M12 10.2v3.9h5.4c-.24 1.4-1.7 4.1-5.4 4.1-3.25 0-5.9-2.7-5.9-6s2.65-6 5.9-6c1.85 0 3.1.8 3.8 1.45l2.6-2.5C16.75 3.6 14.6 2.6 12 2.6 6.8 2.6 2.6 6.8 2.6 12s4.2 9.4 9.4 9.4c5.4 0 9-3.8 9-9.2 0-.6-.06-1.07-.15-1.53H12z"/></svg>Continue with Google</button>
   <div class="status" id="signinStatus"></div>
-  <p style="margin-top:18px"><button class="link" id="showCode">Use an access code instead</button></p>
+  <p class="alt"><button class="link" id="showCode">Have an access code?</button></p>
   <div id="codeBox" class="hidden">
-    <label for="code">Access code</label><input id="code" type="password">
-    <button class="btn secondary" id="useCode">Continue</button>
+    <label class="f" for="code">Access code</label>
+    <div class="row"><input id="code" type="password" placeholder="Paste your code"><button class="btn secondary small" id="useCode">Continue</button></div>
   </div>
 </section>
 
+<!-- ================= App ================= -->
 <div id="app" class="hidden">
-  <nav><button id="tabShop" class="on">Shop</button><button id="tabProfile">Profile</button></nav>
+  <div class="rail-slot">
+    <nav class="rail" aria-label="Sections">
+      <button id="tabShop" class="on" title="Shop">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>
+        <span>Shop</span>
+      </button>
+      <button id="tabProfile" title="Profile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.3-3.6 4.2-5.4 7.5-5.4s6.2 1.8 7.5 5.4"/></svg>
+        <span>Profile</span>
+      </button>
+    </nav>
+  </div>
 
-  <section id="shop">
-    <div class="row">
-      <div><label for="occasion">Occasion</label>
-        <select id="occasion">
+  <main class="main">
+    <!-- ---------- Shop ---------- -->
+    <section id="shop">
+      <div class="hero">
+        <div class="eyebrow">Clip mode</div>
+        <h1>Torn between a few?<br>Let's style them.</h1>
+        <div class="clip">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5 12.3 19.2a5 5 0 0 1-7.1-7.1l8-8a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3"/></svg>
+          <span id="trackLabel">Collecting is off</span>
+          <button class="btn small" id="track">Start</button>
+        </div>
+        <div class="status" id="trackHint">Start, then browse Amazon, Myntra, Flipkart or Ajio. Items you look at for 3 seconds land in your tray.</div>
+      </div>
+
+      <div class="sec-head">
+        <div><h2>Your tray</h2><p class="sub">Tap the ones you're torn on.</p></div>
+        <button class="link" id="clear">Clear all</button>
+      </div>
+      <div class="items" id="items"></div>
+      <div class="empty" id="empty">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>
+        <b>Your tray is empty</b>
+        Press Start, then open a few product pages.
+      </div>
+
+      <div class="card">
+        <h2>Where are you wearing it?</h2>
+        <select id="occasion" aria-label="Occasion">
           <option value="casual">Casual</option><option value="office">Office</option><option value="date">Date</option>
           <option value="party">Party</option><option value="wedding">Wedding</option><option value="interview">Interview</option>
           <option value="festival">Festival</option><option value="travel">Travel</option><option value="custom">Other</option>
-        </select></div>
-    </div>
-    <label for="prompt">Anything specific? (optional)</label>
-    <input id="prompt" maxlength="200" placeholder="e.g. outdoors in summer, nothing too flashy">
-    <div class="toggle"><span id="trackLabel">Collecting is off</span><button class="btn" id="track" style="width:auto;margin:0;padding:6px 12px">Start</button></div>
-    <div class="status" id="trackHint">Start, then browse Amazon, Myntra, Flipkart or Ajio. Items you look at for 3 seconds appear here.</div>
-    <div class="items" id="items"></div>
-    <div class="empty" id="empty">No items yet.</div>
-    <button class="btn" id="tryOn">Try on (tap items above to pick them)</button>
-    <button class="link" id="clear" style="margin-top:8px">Clear list</button>
-    <div class="status" id="tryStatus"></div>
-    <div id="result"></div>
-  </section>
+        </select>
+        <label class="f" for="prompt">Anything specific? (optional)</label>
+        <input id="prompt" maxlength="200" placeholder="Outdoors in summer, nothing too flashy">
+      </div>
 
-  <section id="profile" class="hidden">
-    <label>Your full-length photo (stored privately)</label>
-    <input type="file" id="photo" accept="image/*">
-    <img id="photoPreview" class="hidden" alt="Your photo">
-    <div class="status" id="photoStatus"></div>
-    <label>Styles you like</label>
-    <div class="chips" id="styles"></div>
-    <div class="row">
-      <div><label for="height">Height (cm)</label><input id="height" type="number" min="90" max="250"></div>
-      <div><label for="weight">Weight (kg, optional)</label><input id="weight" type="number" min="25" max="300"></div>
-    </div>
-    <label for="fit">Preferred fit</label>
-    <select id="fit"><option value="slim">Slim</option><option value="regular" selected>Regular</option><option value="relaxed">Relaxed</option></select>
-    <label>Skin tone</label><div class="tones" id="tones"></div>
-    <label for="undertone">Undertone</label>
-    <select id="undertone"><option value="">Not sure</option><option value="warm">Warm</option><option value="cool">Cool</option><option value="neutral">Neutral</option></select>
-    <button class="btn" id="saveProfile">Save profile</button>
-    <div class="status" id="profileStatus"></div>
-    <p style="margin-top:20px"><button class="link" id="signout">Sign out</button></p>
-  </section>
+      <div id="result"></div>
+
+      <div class="dock">
+        <button class="btn" id="tryOn">Try on (tap items above to pick them)</button>
+        <div class="status" id="tryStatus"></div>
+      </div>
+    </section>
+
+    <!-- ---------- Profile ---------- -->
+    <section id="profile" class="hidden">
+      <div class="hero">
+        <div class="eyebrow">Your fit profile</div>
+        <h1>Dressed on you,<br>not on a model.</h1>
+        <label class="drop" for="photo">
+          <img id="photoPreview" class="hidden" alt="Your photo">
+          <span class="plus ph">+</span>
+          <b class="ph">Add a full-length photo</b>
+          <small class="ph">Stored privately · tap to choose</small>
+        </label>
+        <input type="file" id="photo" accept="image/*" class="vh">
+        <div class="status" id="photoStatus"></div>
+      </div>
+
+      <div class="card">
+        <h2>Styles you like</h2>
+        <div class="chips" id="styles"></div>
+      </div>
+
+      <div class="card">
+        <h2>Body &amp; fit</h2>
+        <div class="row">
+          <div><label class="f" for="height">Height (cm)</label><input id="height" type="number" min="90" max="250" placeholder="170"></div>
+          <div><label class="f" for="weight">Weight (kg, optional)</label><input id="weight" type="number" min="25" max="300" placeholder="—"></div>
+        </div>
+        <label class="f" for="fit">Preferred fit</label>
+        <select id="fit"><option value="slim">Slim</option><option value="regular" selected>Regular</option><option value="relaxed">Relaxed</option></select>
+      </div>
+
+      <div class="card">
+        <h2>Skin tone</h2>
+        <div class="tones" id="tones"></div>
+        <label class="f" for="undertone">Undertone</label>
+        <select id="undertone"><option value="">Not sure</option><option value="warm">Warm</option><option value="cool">Cool</option><option value="neutral">Neutral</option></select>
+      </div>
+
+      <div class="dock">
+        <button class="btn" id="saveProfile">Save profile</button>
+        <div class="status" id="profileStatus"></div>
+      </div>
+      <button class="link signout" id="signout">Sign out</button>
+    </section>
+  </main>
 </div>
 <script src="sidepanel.js"></script>
 </body>

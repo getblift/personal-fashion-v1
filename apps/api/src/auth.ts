@@ -1,6 +1,7 @@
 // Google sign-in.
-// - Chrome extension: a Google access token from chrome.identity, checked with Google's userinfo
-//   endpoint.
+// - Chrome extension: a Google access token from chrome.identity. With GOOGLE_CLIENT_IDS set it is
+//   checked with Google's tokeninfo endpoint and must belong to one of our clients (the extension's
+//   "Chrome extension" OAuth client); without it, Google's userinfo endpoint is used.
 // - Mobile app: a Google ID token (a signed JWT) from the native Google Sign-In SDK. Its signature
 //   is checked against Google's published keys, and its audience must be one of our own OAuth
 //   client IDs (GOOGLE_CLIENT_IDS), so a token issued to any other app is refused.
@@ -81,11 +82,25 @@ export function googleVerifier(fetchImpl: typeof fetch = fetch, ttlMs = 5 * 60_0
       if (cache.size > 1000) cache.delete(cache.keys().next().value!);
       return user;
     }
+    let user: User | null = null;
+    if (audiences.length) {
+      // With our client IDs configured, an access token must also have been issued to one of them
+      // (the Chrome extension's client), not to some other app the person signed in to.
+      const info = await fetchImpl(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`, { signal: AbortSignal.timeout(5_000) });
+      if (info.ok) {
+        const b = (await info.json()) as { aud?: string; azp?: string; sub?: string; email?: string; email_verified?: string | boolean; expires_in?: string | number };
+        const ours = audiences.includes(String(b.aud)) || audiences.includes(String(b.azp));
+        const verified = b.email_verified === true || b.email_verified === 'true';
+        if (ours && verified && b.sub && b.email && Number(b.expires_in ?? 0) > 0) user = { id: `google:${b.sub}`, email: b.email.toLowerCase() };
+      }
+      cache.set(key, { user, until: now() + (user ? ttlMs : 30_000) });
+      if (cache.size > 1000) cache.delete(cache.keys().next().value!);
+      return user;
+    }
     const res = await fetchImpl('https://www.googleapis.com/oauth2/v3/userinfo', {
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(5_000),
     });
-    let user: User | null = null;
     if (res.ok) {
       const b = (await res.json()) as { sub?: string; email?: string; email_verified?: boolean };
       if (b.sub && b.email && b.email_verified !== false) user = { id: `google:${b.sub}`, email: b.email.toLowerCase() };

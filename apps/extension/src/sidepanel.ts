@@ -58,6 +58,23 @@ async function api<T>(path: string, init: RequestInit = {}, retried = false): Pr
 interface Me { email: string; profile: Record<string, unknown> | null; hasPhoto: boolean; remainingToday: number; maxGarments?: number }
 let maxGarments = 3;
 
+const STORE_NAMES: Record<string, string> = { amazon: 'Amazon', flipkart: 'Flipkart', ajio: 'Ajio', myntra: 'Myntra' };
+
+/**
+ * Opens the product through POST /v1/clicks, so the tap is counted (and earns, where the store's
+ * program allows extensions). Myntra and anything the API refuses open directly.
+ */
+async function buy(p: ViewedItem): Promise<void> {
+  let url = p.url;
+  if (p.marketplace !== 'myntra') {
+    try {
+      const r = await api<{ go: string }>('/v1/clicks', { method: 'POST', body: JSON.stringify({ url: p.url, source: 'extension_buy' }) });
+      url = r.go;
+    } catch { /* open the plain product page */ }
+  }
+  await chrome.tabs.create({ url });
+}
+
 async function enter(): Promise<void> {
   const me = await api<Me>('/v1/me');
   maxGarments = me.maxGarments ?? 3;
@@ -260,6 +277,15 @@ $('tryOn').onclick = async () => {
     if (r.styling) line(`How to wear it: ${r.styling}`);
     for (const a of r.advice ?? []) line(`${picks[a.item - 1]?.title.slice(0, 40) ?? `Item ${a.item}`}: ${a.verdict}`);
     for (const n of r.notes ?? []) line(n);
+    // Buy: one button per item, opened in a new tab through the API's tracked link.
+    for (const p of picks) {
+      const b = document.createElement('a');
+      b.href = p.url;
+      b.textContent = `Buy on ${STORE_NAMES[p.marketplace] ?? p.marketplace}: ${p.title.slice(0, 28)}`;
+      b.onclick = (e) => { e.preventDefault(); void buy(p); };
+      box.append(b);
+    }
+    line('Blift may earn a commission when you buy through these links. It doesn\'t change the price.');
     status('tryStatus', `Done in ${((Date.now() - t0) / 1000).toFixed(1)} s · about $${r.estimatedCostUsd.toFixed(2)} · ${r.remainingToday} left today`, 'ok');
   } catch (err) {
     status('tryStatus', (err as Error).message, 'err');
