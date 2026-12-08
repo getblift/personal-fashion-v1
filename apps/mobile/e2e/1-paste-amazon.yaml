@@ -14,6 +14,9 @@ appId: app.blift
       visible: "Allow Paste"
     commands:
       - tapOn: "Allow Paste"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 01b-after-paste
 - extendedWaitUntil:
     visible: '(?i)your tray · 1'
     timeout: 30000

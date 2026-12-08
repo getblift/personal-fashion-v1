@@ -90,9 +90,10 @@ jobs:
           retry xcrun simctl addmedia "$UDID" assets/img/lav.jpg
           mkdir -p e2e-out
           run() { maestro --device "$UDID" test "$1" --test-output-dir e2e-out --debug-output e2e-out/debug; }
-          printf '%s' 'Red Tape T-Shirt for Men https://www.amazon.in/dp/B0DTK4NTNM?ref=cm_sw_r_cp' | xcrun simctl pbcopy "$UDID"
+          clip() { printf '%s' "$1" | xcrun simctl pbcopy "$UDID"; echo "clipboard: $(xcrun simctl pbpaste "$UDID")"; }
+          clip 'Red Tape T-Shirt for Men https://www.amazon.in/dp/B0DTK4NTNM?ref=cm_sw_r_cp'
           run e2e/1-paste-amazon.yaml
-          printf '%s' 'Check this out on Myntra https://www.myntra.com/jeans/levis/levis-men-511-slim-fit-jeans/12345678/buy?utm_source=share' | xcrun simctl pbcopy "$UDID"
+          clip 'Check this out on Myntra https://www.myntra.com/jeans/levis/levis-men-511-slim-fit-jeans/12345678/buy?utm_source=share'
           run e2e/2-paste-unreadable.yaml
           run e2e/3-restart.yaml
       - name: Collect screenshots
