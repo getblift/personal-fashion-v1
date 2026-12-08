@@ -59,8 +59,11 @@ jobs:
         working-directory: apps/mobile/ios
         run: |
           WS=$(ls -d *.xcworkspace | head -1); SCHEME="${WS%.xcworkspace}"
+          # Ad-hoc signing ("-"): no Apple account, but the app gets its entitlements (keychain),
+          # which the phone's device ID needs. Unsigned, the keychain refuses it.
           if ! xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
-            -destination "id=$UDID,arch=arm64" -derivedDataPath build CODE_SIGNING_ALLOWED=NO > xcodebuild.log 2>&1; then
+            -destination "id=$UDID,arch=arm64" -derivedDataPath build \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= > xcodebuild.log 2>&1; then
             grep -n -E "error:|fatal|failed with|Command PhaseScriptExecution" xcodebuild.log | head -60
             tail -60 xcodebuild.log
             exit 1
