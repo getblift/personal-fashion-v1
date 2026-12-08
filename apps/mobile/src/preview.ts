@@ -89,7 +89,9 @@ export async function resolveOnDevice(url: string): Promise<Resolved> {
   if (!p) throw new Error('no preview');
   if (!productImage(p.image, store)) throw new Error('no product photo');
   const local = `${FileSystem.cacheDirectory}item-${Date.now()}`;
-  const dl = await FileSystem.downloadAsync(new URL(p.image, finalUrl).toString(), local);
+  // Foreground download: the default background session crashes on iOS (expo-file-system 58,
+  // an executor check in its lazy background session), and a photo needs no background transfer.
+  const dl = await FileSystem.downloadAsync(new URL(p.image, finalUrl).toString(), local, { sessionType: FileSystem.FileSystemSessionType.FOREGROUND });
   if (dl.status !== 200) throw new Error(`image ${dl.status}`);
   const image = await imageDataUrl(dl.uri);
   await FileSystem.deleteAsync(dl.uri, { idempotent: true });
