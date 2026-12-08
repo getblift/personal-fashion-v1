@@ -54,7 +54,6 @@ jobs:
             const p=all.find(x=>/^iPhone \d+$/.test(x.name))||all.find(x=>x.name.startsWith('iPhone'));
             console.log(p.udid)")
           echo "UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID"
       - name: Build for the simulator
         working-directory: apps/mobile/ios
         run: |
@@ -80,7 +79,10 @@ jobs:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: '240000'
           MAESTRO_CLI_NO_ANALYTICS: '1'
         run: |
-          xcrun simctl install "$UDID" "$APP"
+          # Boot only now (after the long build), wait until it's fully up, then install.
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP" || { sleep 20; xcrun simctl install "$UDID" "$APP"; }
           mkdir -p e2e-out
           run() { maestro --device "$UDID" test "$1" --test-output-dir e2e-out --debug-output e2e-out/debug; }
           printf '%s' 'Red Tape T-Shirt for Men https://www.amazon.in/dp/B0DTK4NTNM?ref=cm_sw_r_cp' | xcrun simctl pbcopy "$UDID"
