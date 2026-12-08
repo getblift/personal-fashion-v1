@@ -38,6 +38,11 @@ jobs:
         run: |
           node -e "const e=require('./eas.json').build.preview.env; for (const [k,v] of Object.entries(e)) console.log(k+'='+v)" >> "$GITHUB_ENV"
           echo "EXPO_PUBLIC_START_STEP=shop" >> "$GITHUB_ENV"
+      - name: Use the newest Xcode on the runner
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version
       - name: Generate the iOS project
         working-directory: apps/mobile
         run: npx expo prebuild --platform ios --clean
@@ -54,9 +59,12 @@ jobs:
         working-directory: apps/mobile/ios
         run: |
           WS=$(ls -d *.xcworkspace | head -1); SCHEME="${WS%.xcworkspace}"
-          set -o pipefail
-          xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
-            -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO | tail -40
+          if ! xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
+            -destination "id=$UDID,arch=arm64" -derivedDataPath build CODE_SIGNING_ALLOWED=NO > xcodebuild.log 2>&1; then
+            grep -n -E "error:|fatal|failed with|Command PhaseScriptExecution" xcodebuild.log | head -60
+            tail -60 xcodebuild.log
+            exit 1
+          fi
           APP=$(ls -d build/Build/Products/Release-iphonesimulator/*.app | head -1)
           echo "APP=$PWD/$APP" >> "$GITHUB_ENV"
       - name: Install Maestro
@@ -88,6 +96,7 @@ jobs:
           path: |
             apps/mobile/shots
             apps/mobile/e2e-out
+            apps/mobile/ios/xcodebuild.log
           retention-days: 14
       - name: Zip the simulator app
         if: always()
