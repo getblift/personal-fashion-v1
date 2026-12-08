@@ -55,7 +55,7 @@ function TrayCard({ c }: { c: Clip }) {
   useEffect(() => { let on = true; void trayPhoto(c).then((p) => { if (on) setPhoto(p); }); return () => { on = false; }; }, [c]);
   const note = c.pinned ? 'In your look' : c.status === 'failed' ? 'Add a screenshot' : c.status === 'pending' ? 'Reading…' : STORE_NAME[c.store];
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Use ${clipName(c)}`} style={[st.card, c.pinned && { borderColor: C.gold }]}
+    <Pressable accessibilityRole="button" accessibilityLabel={`${clipName(c)}, ${note}`} accessibilityHint="Uses this piece" style={[st.card, c.pinned && { borderColor: C.gold }]}
       onPress={() => void pickClip({ get, set }, c).catch((e: Error) => set({ toast: e.message }))}>
       <View style={st.cardImg}>{photo ? <Image source={{ uri: photo }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /> : null}</View>
       <Text style={st.cardName} numberOfLines={2}>{clipName(c)}</Text>

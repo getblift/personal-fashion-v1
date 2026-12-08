@@ -19,7 +19,7 @@ appId: app.blift
     timeout: 30000
 - takeScreenshot: 02-saved-to-tray
 - extendedWaitUntil:
-    notVisible: "Reading…"
+    notVisible: '.*, Reading…'
     timeout: 90000
 - runFlow:
     when:
@@ -28,10 +28,10 @@ appId: app.blift
       - takeScreenshot: 03-read-and-placed
 - runFlow:
     when:
-      visible: "Add a screenshot"
+      visible: '.*, Add a screenshot'
     commands:
       - takeScreenshot: 03-store-blocked
-      - tapOn: "Add a screenshot"
+      - tapOn: '.*, Add a screenshot'
       - extendedWaitUntil:
           visible: '(?i)which piece is it\?'
           timeout: 10000

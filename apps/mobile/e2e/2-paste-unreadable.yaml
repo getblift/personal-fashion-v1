@@ -15,10 +15,10 @@ appId: app.blift
     visible: '(?i)your tray · 2'
     timeout: 30000
 - scrollUntilVisible:
-    element: "Add a screenshot"
+    element: 'Levis Men 511 Slim Fit Jeans, Add a screenshot'
     timeout: 60000
 - takeScreenshot: 04-needs-screenshot
-- tapOn: "Use Levis Men 511 Slim Fit Jeans"
+- tapOn: 'Levis Men 511 Slim Fit Jeans, Add a screenshot'
 - extendedWaitUntil:
     visible: '(?i)which piece is it\?'
     timeout: 10000
