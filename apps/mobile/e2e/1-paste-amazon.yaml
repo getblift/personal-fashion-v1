@@ -9,11 +9,11 @@ appId: app.blift
     timeout: 90000
 - takeScreenshot: 01-shop-empty
 - tapOn: "Paste a product link"
-- runFlow:
-    when:
-      visible: "Allow Paste"
-    commands:
-      - tapOn: "Allow Paste"
+# iOS asks before an app reads the clipboard.
+- extendedWaitUntil:
+    visible: "Allow Paste"
+    timeout: 15000
+- tapOn: "Allow Paste"
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 01b-after-paste
