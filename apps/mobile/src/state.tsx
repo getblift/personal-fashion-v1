@@ -82,10 +82,13 @@ interface Ctx {
 
 const StateCtx = createContext<Ctx | null>(null);
 
-/** Web preview only: ?step=shop opens that screen, for design review against the v11 prototype. */
+/**
+ * Web preview: ?step=shop opens that screen, for design review against the v11 prototype.
+ * Automated test builds (the iOS simulator check) set EXPO_PUBLIC_START_STEP; store builds never do.
+ */
 function initial(): State {
   const search = (globalThis as { location?: { search?: string } }).location?.search ?? '';
-  const k = STEPS.indexOf(new URLSearchParams(search).get('step') as StepId);
+  const k = STEPS.indexOf((new URLSearchParams(search).get('step') ?? process.env.EXPO_PUBLIC_START_STEP) as StepId);
   return k > 0 ? { ...INITIAL, i: k } : INITIAL;
 }
 

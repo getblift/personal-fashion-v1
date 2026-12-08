@@ -1,0 +1,101 @@
+# iOS check on GitHub's Macs (free for public repos; no Apple account needed): builds the app for
+# the iPhone simulator, then drives it with Maestro: paste links into the tray, read photos, the
+# screenshot card, delete, and the tray surviving a restart. Screenshots and the simulator app
+# (runs in Xcode's simulator on any Mac) are uploaded. Real iPhones need an Apple Developer account.
+name: iOS simulator check
+
+on:
+  push:
+    branches: [main, feat/mobile-app]
+    paths: ['apps/mobile/**', 'pnpm-lock.yaml', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: pnpm install --frozen-lockfile
+      - name: App settings from the preview build profile; open straight on Go shopping
+        working-directory: apps/mobile
+        run: |
+          node -e "const e=require('./eas.json').build.preview.env; for (const [k,v] of Object.entries(e)) console.log(k+'='+v)" >> "$GITHUB_ENV"
+          echo "EXPO_PUBLIC_START_STEP=shop" >> "$GITHUB_ENV"
+      - name: Generate the iOS project
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform ios --clean
+      - name: Pick a simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | node -e "
+            const d=JSON.parse(require('fs').readFileSync(0)).devices;
+            const all=Object.entries(d).filter(([k])=>k.includes('iOS')).sort(([a],[b])=>b.localeCompare(a,undefined,{numeric:true})).flatMap(([,v])=>v);
+            const p=all.find(x=>/^iPhone \d+$/.test(x.name))||all.find(x=>x.name.startsWith('iPhone'));
+            console.log(p.udid)")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+      - name: Build for the simulator
+        working-directory: apps/mobile/ios
+        run: |
+          WS=$(ls -d *.xcworkspace | head -1); SCHEME="${WS%.xcworkspace}"
+          set -o pipefail
+          xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
+            -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO | tail -40
+          APP=$(ls -d build/Build/Products/Release-iphonesimulator/*.app | head -1)
+          echo "APP=$PWD/$APP" >> "$GITHUB_ENV"
+      - name: Install Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Drive the app
+        working-directory: apps/mobile
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: '240000'
+          MAESTRO_CLI_NO_ANALYTICS: '1'
+        run: |
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p e2e-out
+          run() { maestro --device "$UDID" test "$1" --test-output-dir e2e-out --debug-output e2e-out/debug; }
+          printf '%s' 'Red Tape T-Shirt for Men https://www.amazon.in/dp/B0DTK4NTNM?ref=cm_sw_r_cp' | xcrun simctl pbcopy "$UDID"
+          run e2e/1-paste-amazon.yaml
+          printf '%s' 'Check this out on Myntra https://www.myntra.com/jeans/levis/levis-men-511-slim-fit-jeans/12345678/buy?utm_source=share' | xcrun simctl pbcopy "$UDID"
+          run e2e/2-paste-unreadable.yaml
+          run e2e/3-restart.yaml
+      - name: Collect screenshots
+        if: always()
+        working-directory: apps/mobile
+        run: mkdir -p shots && find . -maxdepth 1 -name '*.png' -exec mv {} shots/ \; ; find e2e-out -name '*.png' -exec cp {} shots/ \; 2>/dev/null; ls shots || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screens-${{ github.sha }}
+          path: |
+            apps/mobile/shots
+            apps/mobile/e2e-out
+          retention-days: 14
+      - name: Zip the simulator app
+        if: always()
+        run: '[ -n "$APP" ] && cd "$(dirname "$APP")" && zip -qr "$GITHUB_WORKSPACE/blift-ios-simulator.zip" "$(basename "$APP")" || true'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blift-ios-simulator-${{ github.sha }}
+          path: blift-ios-simulator.zip
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,0 +1,26 @@
+# A real Amazon t-shirt link is saved to the tray at once, then its photo is read (phone or server).
+appId: app.blift
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Paste a product link"
+    timeout: 90000
+- takeScreenshot: 01-shop-empty
+- tapOn: "Paste a product link"
+- runFlow:
+    when:
+      visible: "Allow Paste"
+    commands:
+      - tapOn: "Allow Paste"
+- extendedWaitUntil:
+    visible: '(?i)your tray · 1'
+    timeout: 30000
+- takeScreenshot: 02-saved-to-tray
+# Read and placed: an empty Top slot takes the t-shirt.
+- extendedWaitUntil:
+    visible: "Remove Top"
+    timeout: 60000
+- scrollUntilVisible:
+    element: '(?i)your tray · 1'
+- takeScreenshot: 03-in-top-slot

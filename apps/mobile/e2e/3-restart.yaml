@@ -1,0 +1,11 @@
+# The tray and the piece in the Top slot come back after the app is closed.
+appId: app.blift
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Remove Top"
+    timeout: 60000
+- scrollUntilVisible:
+    element: '(?i)your tray · 1'
+- takeScreenshot: 07-after-restart
