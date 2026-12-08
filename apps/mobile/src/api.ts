@@ -28,7 +28,8 @@ export async function deviceId(): Promise<string> {
 }
 
 async function call<T>(path: string, init: { method?: string; body?: unknown; auth?: State['auth'] } = {}): Promise<T> {
-  const headers: Record<string, string> = { 'content-type': 'application/json', 'x-device-id': await deviceId() };
+  // No content-type without a body: Fastify refuses an empty JSON body (DELETE).
+  const headers: Record<string, string> = { 'x-device-id': await deviceId(), ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) };
   if (init.auth?.token) headers.authorization = `Bearer ${init.auth.token}`;
   if (init.auth?.code) headers['x-access-code'] = init.auth.code;
   let res: Response;
@@ -42,14 +43,59 @@ async function call<T>(path: string, init: { method?: string; body?: unknown; au
   return data as T;
 }
 
-export interface Resolved { store: 'ajio' | 'amazon' | 'flipkart'; url: string; title: string; image: string; price: number | null; slot: 'Top' | 'Bottom' | 'Layer' | 'Shoes' | 'Dress' | null }
+export interface Resolved { store: 'ajio' | 'amazon' | 'flipkart' | 'myntra'; url: string; title: string; image: string; price: number | null; slot: 'Top' | 'Bottom' | 'Layer' | 'Shoes' | 'Dress' | null }
 export const resolveProduct = (url: string) => call<Resolved>('/v1/products/resolve', { method: 'POST', body: { url } });
+
+// ---------- The tray (clips saved on our server, kept 3 days after last use) ----------
+// The tray belongs to this phone (its device ID), signed in or not: sign-in isn't remembered
+// between launches yet, so tying clips to it would hide them after a restart.
+
+export type ClipSlot = 'Top' | 'Bottom' | 'Layer' | 'Shoes' | 'Dress';
+export interface Clip {
+  id: string;
+  store: 'myntra' | 'flipkart' | 'amazon' | 'ajio' | 'other';
+  url: string;
+  title: string | null;
+  brand: string | null;
+  price: number | null;
+  slot: ClipSlot | null;
+  /** Our path for the photo, or null until someone has read it. */
+  image: string | null;
+  status: 'pending' | 'ready' | 'failed';
+  source: string;
+  pinned: boolean;
+  clippedAt: string;
+  /** Null while pinned (in the outfit). */
+  expiresAt: string | null;
+}
+
+export const saveClip = (body: { text?: string; url?: string; image?: string; slot?: ClipSlot; title?: string; source: string }) =>
+  call<Clip>('/v1/clips', { method: 'POST', body });
+export const listClips = () => call<{ clips: Clip[]; keepsDays: number }>('/v1/clips');
+export const patchClip = (id: string, body: Partial<{ url: string; title: string; price: number | null; slot: ClipSlot | null; image: string; pinned: boolean; status: 'failed' }>) =>
+  call<Clip | { merged: true }>(`/v1/clips/${id}`, { method: 'PATCH', body });
+export const deleteClip = (id: string) => call<{ ok: true }>(`/v1/clips/${id}`, { method: 'DELETE' });
+
+/** A clip's photo as a data URL (what the try-on takes). */
+export async function clipImage(c: Clip): Promise<string> {
+  const res = await fetch(`${API_URL}${c.image}`, { headers: { 'x-device-id': await deviceId() } });
+  if (!res.ok) throw new ApiError('Couldn\'t load the photo.', res.status);
+  const blob = await res.blob();
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(new Error('Couldn\'t load the photo.'));
+    r.readAsDataURL(blob);
+  });
+}
 
 /**
  * Opens a store or a product through our tracked link. Always the phone's browser or the
  * store's own app: never inside Blift (Amazon's and Google Play's rules).
  */
 export async function openStore(target: { url: string } | { store: string }, source: 'store_button' | 'buy', auth: State['auth']): Promise<void> {
+  // Myntra has no affiliate link yet: open the product itself.
+  if ('url' in target && /^https:\/\/([a-z]+\.)?(myntra\.com|myntr\.it)\//i.test(target.url)) { await Linking.openURL(target.url); return; }
   if (DEMO) {
     const home: Record<string, string> = { ajio: 'https://www.ajio.com/', amazon: 'https://www.amazon.in/', flipkart: 'https://www.flipkart.com/' };
     await Linking.openURL('url' in target ? target.url : home[target.store] ?? 'https://www.amazon.in/');

@@ -1,14 +1,14 @@
 // Step 5: go shopping. Open a store from here, share a piece back to Blift, watch the slots fill.
 import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
-import { useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { STORE_LOGO } from '../brand';
-import { DEMO, openStore } from '../api';
+import { DEMO, openStore, type Clip } from '../api';
 import { GarmentIcon } from '../garments';
 import { Panel } from '../Panel';
 import { imageDataUrl } from '../preview';
-import { addFromShare, addItem, FEEDS, feedItem, place } from '../shop';
+import { addFromShare, addScreenshot, clipName, FEEDS, feedItem, pickClip, place, removeClip, STORE_NAME, takeOut, trayPhoto } from '../shop';
 import { LIVE_STORES, OCCASIONS, STORES } from '../steps';
 import { listJoin, piecesGot, ready, useApp, type SlotName } from '../state';
 import { C, F, T } from '../theme';
@@ -16,33 +16,77 @@ import { Btn, Chip, Chips, Lab, Lnk, T1 } from '../ui';
 
 type Piece = SlotName | 'Dress';
 
-/** A shared link the store wouldn't let us read: keep it for Buy, take the photo from a screenshot. */
-function PendingLink() {
-  const { S, set } = useApp();
+/** A clip whose photo the store wouldn't let us read: the shopper adds a screenshot. Buy still opens the exact product. */
+function FixClip() {
+  const { S, get, set } = useApp();
   const [piece, setPiece] = useState<Piece | null>(null);
-  const p = S.pendingLink;
-  if (!p) return null;
+  const [busy, setBusy] = useState(false);
+  const c = S.tray.find((x) => x.id === S.fixClip);
+  if (!c) return null;
   const add = async () => {
     const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 1 });
     if (r.canceled || !r.assets[0] || !piece) return;
-    const image = await imageDataUrl(r.assets[0].uri);
-    addItem({ store: p.store, url: p.url, title: `${piece} from ${p.storeName}`, image, price: null, slot: piece }, S, set);
-    setPiece(null);
+    setBusy(true);
+    try {
+      await addScreenshot({ get, set }, c, await imageDataUrl(r.assets[0].uri), piece);
+      setPiece(null);
+    } catch (e) {
+      set({ toast: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
   };
+  const name = STORE_NAME[c.store];
   return (
     <View style={st.pending}>
-      <Text style={st.pendTitle}>{`Item from ${p.storeName}`}</Text>
-      <Text style={st.pendText}>{p.storeName} didn't let us read this product's photo. Take a screenshot of it in the store's app, then add it here. Buy will still open this exact product.</Text>
+      <Text style={st.pendTitle} numberOfLines={2}>{clipName(c)}</Text>
+      <Text style={st.pendText}>{name} didn't let us read this product's photo. Take a screenshot of it in the store's app, then add it here. Buy will still open this exact product.</Text>
       <Lab style={{ marginBottom: 6, marginTop: 4 }}>Which piece is it?</Lab>
       <Chips>{(['Top', 'Bottom', 'Layer', 'Shoes', 'Dress'] as const).map((k) => <Chip key={k} label={k} on={piece === k} onPress={() => setPiece(k)} />)}</Chips>
-      <Btn style={{ marginTop: 10 }} disabled={!piece} onPress={() => void add()}>Add a screenshot</Btn>
-      <Lnk onPress={() => set({ pendingLink: null })}>Cancel</Lnk>
+      <Btn style={{ marginTop: 10 }} disabled={!piece || busy} onPress={() => void add()}>Add a screenshot</Btn>
+      <Lnk onPress={() => set({ fixClip: null })}>Cancel</Lnk>
+    </View>
+  );
+}
+
+function TrayCard({ c }: { c: Clip }) {
+  const { get, set } = useApp();
+  const [photo, setPhoto] = useState<string | null>(null);
+  useEffect(() => { let on = true; void trayPhoto(c).then((p) => { if (on) setPhoto(p); }); return () => { on = false; }; }, [c]);
+  const note = c.pinned ? 'In your look' : c.status === 'failed' ? 'Add a screenshot' : c.status === 'pending' ? 'Reading…' : STORE_NAME[c.store];
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`Use ${clipName(c)}`} style={[st.card, c.pinned && { borderColor: C.gold }]}
+      onPress={() => void pickClip({ get, set }, c).catch((e: Error) => set({ toast: e.message }))}>
+      <View style={st.cardImg}>{photo ? <Image source={{ uri: photo }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /> : null}</View>
+      <Text style={st.cardName} numberOfLines={2}>{clipName(c)}</Text>
+      <Text style={[st.cardNote, c.status === 'failed' && { color: C.ink }]} numberOfLines={1}>{note}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${clipName(c)}`} style={st.x} hitSlop={6}
+        onPress={() => void removeClip({ get, set }, c).catch((e: Error) => set({ toast: e.message }))}>
+        <Text style={st.xText}>×</Text>
+      </Pressable>
+    </Pressable>
+  );
+}
+
+/** Everything shared into Blift. Each clip is kept 3 days after it was last used; pieces in the look stay. */
+function Tray() {
+  const { S } = useApp();
+  if (DEMO || !S.tray.length) return null;
+  return (
+    <View>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}>
+        <Lab>{`Your tray · ${S.tray.length}`}</Lab>
+        <Text style={st.slotHint}>Cleared 3 days after last use</Text>
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingTop: 6 }}>
+        {S.tray.map((c) => <TrayCard key={c.id} c={c} />)}
+      </ScrollView>
     </View>
   );
 }
 
 export function Shop() {
-  const { S, set, go, later } = useApp();
+  const { S, get, set, go, later } = useApp();
   const chosen = S.stores.length ? S.stores : [...LIVE_STORES];
   const live = STORES.filter((s) => s.live && chosen.includes(s.name));
   const got = piecesGot(S.slots);
@@ -62,7 +106,7 @@ export function Shop() {
 
   const paste = async () => {
     const text = await Clipboard.getStringAsync();
-    await addFromShare(text, S, set);
+    await addFromShare(text, { get, set });
   };
 
   const slot = (n: SlotName) => {
@@ -80,7 +124,7 @@ export function Shop() {
         {it.image ? <Image source={{ uri: it.image }} style={st.thumb} resizeMode="contain" /> : it.icon ? <GarmentIcon k={it.icon.k} c={it.icon.c} /> : null}
         <Text style={st.src} numberOfLines={2}>{`${it.storeName} · ${it.title}`}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${n}`} style={st.x}
-          onPress={() => set((s) => { const next = { ...s.slots }; if (n === 'Bottom' && next.Top?.onePiece) delete next.Top; delete next[n]; return { slots: next }; })}>
+          onPress={() => takeOut({ get, set }, n)}>
           <Text style={st.xText}>×</Text>
         </Pressable>
       </View>
@@ -113,8 +157,9 @@ export function Shop() {
           <Chips>{OCCASIONS.map((o) => <Chip key={o} label={o} on={S.occasion === o} onPress={() => set({ occasion: o })} />)}</Chips>
           <TextInput style={[st.tin, { marginTop: 6 }]} value={S.occTxt} onChangeText={(t) => set({ occTxt: t })} placeholder="Or describe it" placeholderTextColor={C.mute} />
         </View>
-        <PendingLink />
+        <FixClip />
         <View style={st.slots}>{(['Top', 'Bottom', 'Layer', 'Shoes'] as const).map(slot)}</View>
+        <Tray />
       </>}
       foot={<>
         <Btn disabled={!ready(S.slots)} onPress={() => go('mdress')}>{ready(S.slots) ? 'See it on a model' : 'Add a top and a bottom'}</Btn>
@@ -145,6 +190,10 @@ const st = StyleSheet.create({
   slotName: { ...T.priv, fontSize: 12, color: C.mute },
   slotHint: { fontFamily: F.regular, fontSize: 11, color: C.mute },
   full: { borderStyle: 'solid', borderWidth: 1, borderColor: C.pline, backgroundColor: '#fff', justifyContent: 'flex-start', paddingTop: 6 },
+  card: { width: 104, borderWidth: 1, borderColor: C.pline, borderRadius: 14, backgroundColor: '#fff', padding: 6, gap: 2 },
+  cardImg: { width: '100%', height: 72, borderRadius: 8, backgroundColor: C.soft, overflow: 'hidden' },
+  cardName: { fontFamily: F.regular, fontSize: 11, lineHeight: 14, color: C.ink },
+  cardNote: { fontFamily: F.regular, fontSize: 10, color: C.mute },
   thumb: { width: 64, height: 64, borderRadius: 6 },
   src: { fontFamily: F.regular, fontSize: 11, lineHeight: 14, color: C.mute, paddingHorizontal: 6, textAlign: 'center' },
   x: { position: 'absolute', right: 4, top: 4, width: 26, height: 26, borderRadius: 13, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },

@@ -1,6 +1,7 @@
 // Onboarding state: the same fields as the v11 prototype's state object, plus what the real app
 // needs (sign-in, the shopper's items with their links, and try-on results).
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { Clip } from './api';
 import type { GarmentKind } from './garments';
 import { type StepId, type StoreId, OCCASIONS, STEPS } from './steps';
 
@@ -8,11 +9,13 @@ export type SlotName = 'Top' | 'Bottom' | 'Layer' | 'Shoes';
 
 export interface Item {
   id: string;
+  /** The tray clip this piece came from (live app). */
+  clipId?: string;
   slot: SlotName;
   /** A dress or other one-piece fills Top and Bottom together. */
   onePiece?: boolean;
   title: string;
-  store: StoreId;
+  store: StoreId | 'myntra' | 'other';
   storeName: string;
   /** Product page; Buy opens it through our tracked link. Empty for prototype items. */
   url: string;
@@ -34,8 +37,10 @@ export interface State {
   occasion: (typeof OCCASIONS)[number];
   occTxt: string;
   slots: Partial<Record<SlotName, Item>>;
-  /** A shared link we couldn't read: the shopper adds a screenshot and says which piece it is. */
-  pendingLink: { url: string; store: StoreId; storeName: string } | null;
+  /** Everything shared into Blift, saved on our server (newest first). */
+  tray: Clip[];
+  /** A clip whose photo we couldn't read: the shopper adds a screenshot and says which piece it is. */
+  fixClip: string | null;
   feedPos: number;
   toast: string;
   photo: string; // local URI, 'sample', or ''
@@ -57,7 +62,7 @@ export interface State {
 }
 
 export const INITIAL: State = {
-  i: 0, shopFor: 'men', deck: 0, loves: [], stores: [], collect: true, occasion: 'Office', occTxt: '', slots: {}, pendingLink: null, feedPos: 0, toast: '',
+  i: 0, shopFor: 'men', deck: 0, loves: [], stores: [], collect: true, occasion: 'Office', occTxt: '', slots: {}, tray: [], fixClip: null, feedPos: 0, toast: '',
   photo: '', extra: [], photoChecks: 0, photoError: '', photoUp: 'none',
   frame: '', torso: '', build: '', contrast: '', tone: 4, under: 'Not sure', toneFromPhoto: false,
   cm: 178, unit: 'cm', size: '', areas: {}, fit: 'Regular',
@@ -66,6 +71,8 @@ export const INITIAL: State = {
 
 interface Ctx {
   S: State;
+  /** The latest state, for async work that outlives a render. */
+  get: () => State;
   set: (patch: Partial<State> | ((s: State) => Partial<State>)) => void;
   go: (to: StepId | number) => void;
   step: StepId;
@@ -84,8 +91,15 @@ function initial(): State {
 
 export function StateProvider({ children }: { children: ReactNode }) {
   const [S, setS] = useState<State>(initial);
+  const latest = useRef(S);
+  latest.current = S;
+  const get = useCallback(() => latest.current, []);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const set = useCallback<Ctx['set']>((patch) => setS((s) => ({ ...s, ...(typeof patch === 'function' ? patch(s) : patch) })), []);
+  const set = useCallback<Ctx['set']>((patch) => setS((s) => {
+    const next = { ...s, ...(typeof patch === 'function' ? patch(s) : patch) };
+    latest.current = next;
+    return next;
+  }), []);
   const later = useCallback((fn: () => void, ms: number) => { timers.current.push(setTimeout(fn, ms)); }, []);
   const go = useCallback((to: StepId | number) => {
     timers.current.forEach(clearTimeout);
@@ -93,7 +107,7 @@ export function StateProvider({ children }: { children: ReactNode }) {
     const k = typeof to === 'number' ? to : STEPS.indexOf(to);
     setS((s) => ({ ...s, i: Math.max(0, Math.min(STEPS.length - 1, k)), toast: '', error: '' }));
   }, []);
-  const value = useMemo(() => ({ S, set, go, later, step: STEPS[S.i]! }), [S, set, go, later]);
+  const value = useMemo(() => ({ S, get, set, go, later, step: STEPS[S.i]! }), [S, get, set, go, later]);
   return <StateCtx.Provider value={value}>{children}</StateCtx.Provider>;
 }
 

@@ -6,11 +6,11 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import type { Resolved } from './api';
 
 const HOSTS: Record<Resolved['store'], RegExp> = {
+  myntra: /^(www\.)?(myntra\.com|myntr\.it)$/,
   amazon: /^(www\.)?(amazon\.in|amzn\.in|amzn\.to)$/,
   flipkart: /^(www\.|dl\.)?(flipkart\.com|fkrt\.it)$/,
   ajio: /^(www\.)?(ajio\.com|ajiio\.in)$/,
 };
-const MYNTRA = /^(www\.)?(myntra\.com|myntr\.it)$/;
 
 export class LinkError extends Error {}
 
@@ -18,18 +18,17 @@ export function storeOfUrl(raw: string): Resolved['store'] {
   let u: URL;
   try { u = new URL(raw); } catch { throw new LinkError('That doesn\'t look like a product link.'); }
   const host = u.hostname.toLowerCase();
-  if (MYNTRA.test(host)) throw new LinkError('Myntra isn\'t supported yet. Try Ajio, Amazon or Flipkart.');
   for (const s of Object.keys(HOSTS) as Resolved['store'][]) if (HOSTS[s].test(host)) return s;
-  throw new LinkError('Blift works with Ajio, Amazon and Flipkart links.');
+  throw new LinkError('Blift works with Myntra, Flipkart, Amazon and Ajio links.');
 }
 
 // Same slot words as the API (apps/api/src/products.ts).
 const SLOT_WORDS: [NonNullable<Resolved['slot']>, RegExp][] = [
-  ['Dress', /\b(dress|gown|jumpsuit|saree|sari|lehenga|anarkali|co-?ord|playsuit)\b/i],
+  ['Dress', /\b(dress|gown|jumpsuit|saree|sari|lehenga|anarkali|co-?ords?|playsuit|kurta sets?|kurti sets?)\b/i],
   ['Shoes', /\b(shoes?|sneakers?|loafers?|boots?|sandals?|heels|slippers|mojaris?|juttis?|flip-?flops|derby|oxfords?|brogues?)\b/i],
   ['Layer', /\b(jacket|blazer|coat|overshirt|shacket|cardigan|hoodie|sweatshirt|nehru|waistcoat|bomber|gilet|shrug)\b/i],
   ['Bottom', /\b(jeans|trousers?|pants|chinos|shorts|skirt|joggers|leggings|palazzos?|pyjamas?|churidar|salwar|dhoti|cargos?)\b/i],
-  ['Top', /\b(shirt|t-?shirt|tee|polo|top|kurta|kurti|blouse|tank|vest|henley|sweater|pullover|tunic)\b/i],
+  ['Top', /\b(shirt|t-?shirt|tshirts?|tee|polo|top|kurta|kurti|blouse|tank|vest|henley|sweater|pullover|tunic)\b/i],
 ];
 export function slotFor(title: string): Resolved['slot'] {
   for (const [slot, re] of SLOT_WORDS) if (re.test(title)) return slot;
@@ -61,7 +60,14 @@ export function readProductPage(html: string): { title: string; image: string; p
   if (!title || !image) return null;
   const raw = meta(html, 'product:price:amount') ?? meta(html, 'og:price:amount');
   const n = raw ? Number(raw.replace(/[, ]/g, '')) : NaN;
-  return { title: title.replace(/\s*[:|-]\s*(Amazon\.in|Flipkart\.com|AJIO).*$/i, '').slice(0, 300), image, price: Number.isFinite(n) ? n : null };
+  return { title: title.replace(/\s*[:|-]\s*(Amazon\.in|Flipkart\.com|AJIO|Myntra).*$/i, '').slice(0, 300), image, price: Number.isFinite(n) ? n : null };
+}
+
+/** Store logos and icons are never a product photo (same rule as the Chrome extension). */
+export function productImage(src: string, store: Resolved['store']): boolean {
+  if (/logo|icon|sprite|placeholder|\.svg(\?|$)/i.test(src)) return false;
+  if (store === 'myntra') return /assets\.myntassets\.com\/.*\/assets\/images\//i.test(src);
+  return true;
 }
 
 /** A local image as a JPEG data URL, at most 1200 px tall (what the try-on needs). */
@@ -81,6 +87,7 @@ export async function resolveOnDevice(url: string): Promise<Resolved> {
   const html = (await res.text()).slice(0, 3_000_000);
   const p = readProductPage(html);
   if (!p) throw new Error('no preview');
+  if (!productImage(p.image, store)) throw new Error('no product photo');
   const local = `${FileSystem.cacheDirectory}item-${Date.now()}`;
   const dl = await FileSystem.downloadAsync(new URL(p.image, finalUrl).toString(), local);
   if (dl.status !== 200) throw new Error(`image ${dl.status}`);

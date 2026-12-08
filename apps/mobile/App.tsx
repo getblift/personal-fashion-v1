@@ -1,9 +1,9 @@
 import { Geist_400Regular, Geist_500Medium, Geist_600SemiBold, Geist_700Bold, useFonts } from '@expo-google-fonts/geist';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Platform, View } from 'react-native';
+import { AppState, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { addFromShare } from './src/shop';
+import { addFromShare, refreshTray } from './src/shop';
 import { Dressing } from './src/screens/Dressing';
 import { Photo } from './src/screens/Photo';
 import { Feel, Fit, Read } from './src/screens/Profile';
@@ -45,7 +45,7 @@ function ShareIntake() {
   // Loaded lazily: the native module does not exist on web.
   const { useShareIntentContext } = require('expo-share-intent') as typeof import('expo-share-intent');
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntentContext();
-  const { S, set, go, step } = useApp();
+  const { get, set, go, step } = useApp();
   const last = useRef('');
   useEffect(() => {
     if (!hasShareIntent) return;
@@ -54,8 +54,20 @@ function ShareIntake() {
     if (!text || text === last.current) return;
     last.current = text;
     if (['welcome', 'style', 'us', 'stores'].includes(step)) go('shop');
-    void addFromShare(text, S, set);
-  }, [hasShareIntent, shareIntent, resetShareIntent, S, set, go, step]);
+    // Android: save and go straight back to the store's app (the share sheet's "two taps").
+    void addFromShare(text, { get, set }, { leave: Platform.OS === 'android' });
+  }, [hasShareIntent, shareIntent, resetShareIntent, get, set, go, step]);
+  return null;
+}
+
+/** Loads the saved tray on launch and each time Blift comes back to the front. */
+function TraySync() {
+  const { get, set } = useApp();
+  useEffect(() => {
+    void refreshTray({ get, set });
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') void refreshTray({ get, set }); });
+    return () => sub.remove();
+  }, [get, set]);
   return null;
 }
 
@@ -73,6 +85,7 @@ export default function App() {
       <ShareProvider>
         <StateProvider>
           <Screen />
+          <TraySync />
           {Platform.OS !== 'web' && <ShareIntake />}
         </StateProvider>
       </ShareProvider>
