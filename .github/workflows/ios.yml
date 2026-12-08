@@ -83,6 +83,8 @@ jobs:
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" "$APP" || { sleep 20; xcrun simctl install "$UDID" "$APP"; }
+          # A product photo in the simulator's Photos, for the "add a screenshot" path.
+          xcrun simctl addmedia "$UDID" assets/img/lav.jpg
           mkdir -p e2e-out
           run() { maestro --device "$UDID" test "$1" --test-output-dir e2e-out --debug-output e2e-out/debug; }
           printf '%s' 'Red Tape T-Shirt for Men https://www.amazon.in/dp/B0DTK4NTNM?ref=cm_sw_r_cp' | xcrun simctl pbcopy "$UDID"
