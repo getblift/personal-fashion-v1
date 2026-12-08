@@ -50,10 +50,12 @@ export async function grantMonthlyCredits(ctx: JobContext): Promise<number> {
 }
 
 /** Retention: browsing events 90 days, idempotency keys 24 hours. */
-export async function cleanup(ctx: JobContext): Promise<{ events: number; keys: number }> {
+export async function cleanup(ctx: JobContext): Promise<{ events: number; keys: number; clips: number }> {
   const e = await ctx.pool.query(`DELETE FROM events WHERE received_at < now() - interval '90 days'`);
   const k = await ctx.pool.query(`DELETE FROM idempotency_keys WHERE created_at < now() - interval '24 hours'`);
-  const out = { events: e.rowCount ?? 0, keys: k.rowCount ?? 0 };
+  // Tray clips: cleared 3 days after they were last touched, unless pinned to a look.
+  const c = await ctx.pool.query(`DELETE FROM clips WHERE NOT pinned AND touched_at < now() - interval '3 days'`);
+  const out = { events: e.rowCount ?? 0, keys: k.rowCount ?? 0, clips: c.rowCount ?? 0 };
   log('info', 'cleanup', out);
   return out;
 }

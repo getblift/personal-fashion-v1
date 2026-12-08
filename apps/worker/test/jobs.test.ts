@@ -92,8 +92,18 @@ run('worker jobs', () => {
        ($1, $2, 'opened', now(), now() - interval '91 days'), ($1, $2, 'opened', now(), now())`,
       [s, p],
     );
+    const owner = `d:${randomUUID()}`;
+    await pool.query(
+      `INSERT INTO clips (id, owner, store, product_key, url, status, source, pinned, touched_at) VALUES
+       ($2, $1, 'flipkart', 'flipkart:old', 'https://x.test', 'pending', 'share', false, now() - interval '4 days'),
+       ($3, $1, 'flipkart', 'flipkart:pinned', 'https://x.test', 'pending', 'share', true, now() - interval '4 days'),
+       ($4, $1, 'flipkart', 'flipkart:new', 'https://x.test', 'pending', 'share', false, now() - interval '2 days')`,
+      [owner, randomUUID(), randomUUID(), randomUUID()],
+    );
     const out = await cleanup({ pool, databaseUrl: url as string });
     expect(out.events).toBe(1);
+    const kept = await pool.query<{ product_key: string }>('SELECT product_key FROM clips WHERE owner = $1 ORDER BY product_key', [owner]);
+    expect(kept.rows.map((r) => r.product_key)).toEqual(['flipkart:new', 'flipkart:pinned']);
     const left = await pool.query('SELECT COUNT(*) FROM events WHERE session_id = $1', [s]);
     expect(Number(left.rows[0].count)).toBe(1);
   });

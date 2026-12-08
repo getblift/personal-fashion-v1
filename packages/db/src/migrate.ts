@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import * as m0001 from './migrations/0001_init.js';
 import * as m0002 from './migrations/0002_affiliate.js';
+import * as m0003 from './migrations/0003_clips.js';
 
 interface Migration {
   id: string;
@@ -9,7 +10,7 @@ interface Migration {
 }
 
 /** Ordered list. Never edit a released migration; add a new one. */
-export const migrations: readonly Migration[] = [m0001, m0002];
+export const migrations: readonly Migration[] = [m0001, m0002, m0003];
 
 // Any fixed number works; it only has to be the same for every migrator.
 const LOCK_KEY = 727_001;

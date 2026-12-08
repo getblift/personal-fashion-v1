@@ -2,6 +2,8 @@ import { createPool, isDatabaseConfigured } from '@stylist/db';
 import { AzureOpenAIReasoner, FluxImageGenerator, managedIdentityTokenProvider, OpenRouterReasoner } from '@stylist/model-gateway';
 import { analyticsFromEnv } from '@stylist/telemetry';
 import { HttpVisionClient, limitsFromEnv } from './identity.js';
+import { MemoryClipStore, PgClipStore } from './clips.js';
+import { resolveProduct } from './products.js';
 import { affiliateConfigFromEnv, MemoryAffiliateStore, PgAffiliateStore } from './affiliate.js';
 import { googleVerifier } from './auth.js';
 import { AzureBlobStore } from './blob.js';
@@ -65,6 +67,8 @@ const app = buildServer({
     maxGarments,
     analytics,
     analyticsDefault,
+    // Without a database the tray is kept in memory (dev only; lost on restart).
+    clips: { store: pool ? new PgClipStore(pool) : new MemoryClipStore(), readPage: (url) => resolveProduct(url) },
   },
   affiliate: {
     config: affiliateConfigFromEnv(process.env),

@@ -6,6 +6,7 @@ import { ConsentUpdate, Occasion, Profile } from '@stylist/contracts';
 import { noopAnalytics, Trace, type Analytics } from '@stylist/telemetry';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { appContext, ConsentStore, registerEvents, TraceMedia, trackServer, userDistinctId } from './analytics.js';
+import { registerClips, type ClipDeps } from './clips.js';
 import { emailAllowed, type User, type Verifier } from './auth.js';
 import type { PhotoAnalysis } from './identity.js';
 import type { BlobStore } from './blob.js';
@@ -25,6 +26,8 @@ export interface MeDeps extends PipelineSettings {
   analytics?: Analytics;
   /** Analytics consent for users who have not chosen yet (true only in dev). */
   analyticsDefault?: boolean;
+  /** The saved tray (share-sheet clips). Omitted: no /v1/clips routes. */
+  clips?: Omit<ClipDeps, 'whoIs'>;
 }
 
 /** Storage paths use a hash of the user ID, never the email. */
@@ -175,6 +178,9 @@ export function registerMe(app: FastifyInstance, deps: MeDeps, limiter: DailyLim
   });
 
   registerEvents(app, { analytics, consent, identify, userKey });
+  if (deps.clips) {
+    registerClips(app, { ...deps.clips, whoIs: async (req) => { const u = await identify(req); return u ? `u:${userKey(u)}` : null; } });
+  }
 
   app.post('/v1/me/try-on', { bodyLimit: 8 * 1024 * 1024 }, async (req, reply) => {
     const user = await authenticate(req, reply); if (!user) return reply;

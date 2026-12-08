@@ -91,7 +91,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     reply.header('access-control-allow-origin', origin);
     reply.header('vary', 'Origin');
     if (req.method === 'OPTIONS') {
-      reply.header('access-control-allow-methods', 'GET, POST, PUT, OPTIONS');
+      reply.header('access-control-allow-methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
       reply.header('access-control-allow-headers', 'authorization, content-type, x-access-code, x-device-id');
       reply.header('access-control-max-age', '600');
       return reply.code(204).send();
