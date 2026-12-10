@@ -5,7 +5,7 @@ appId: app.blift
 - extendedWaitUntil:
     visible: "Allow Paste"
     timeout: 8000
-  optional: true
+    optional: true
 - runFlow:
     when:
       notVisible: "Allow Paste"
