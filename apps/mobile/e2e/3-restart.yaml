@@ -1,14 +1,15 @@
-# The tray and the piece in the Top slot come back after the app is closed.
+# Close Blift and open it again: the tray and the piece in the look come back.
 appId: app.blift
 ---
 - stopApp
 - launchApp
+- runFlow: _to-shop.yaml
 - extendedWaitUntil:
     visible: "Remove Top"
     timeout: 60000
 - scrollUntilVisible:
     element: '(?i)your tray · 1'
     direction: DOWN
-    timeout: 90000
+    timeout: 30000
 - assertVisible: '.*, In your look'
-- takeScreenshot: 07-after-restart
+- takeScreenshot: 08-after-restart

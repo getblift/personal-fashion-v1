@@ -1,0 +1,49 @@
+# The onboarding screens in order, and opening a store in Safari through our link.
+appId: app.blift
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Get started"
+    timeout: 90000
+- takeScreenshot: 30-welcome
+- tapOn: "Log in"
+- assertVisible: '.*Access code.*'
+- tapOn: "Get started"
+- extendedWaitUntil:
+    visible: "Your style"
+    timeout: 15000
+- takeScreenshot: 31-style
+- tapOn: "Love"
+- tapOn: "Pass"
+- tapOn: "Love"
+- tapOn: "Pass"
+- extendedWaitUntil:
+    visible: "We tried it on ourselves first"
+    timeout: 15000
+- takeScreenshot: 32-us
+- tapOn: "Start shopping"
+- extendedWaitUntil:
+    visible: "Where do you shop?"
+    timeout: 15000
+- tapOn: "Ajio"
+- tapOn: "Flipkart"
+- takeScreenshot: 33-stores
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Collecting from Ajio and Flipkart"
+    timeout: 15000
+- tapOn: "Pause"
+- assertVisible: "Collecting is paused"
+- runFlow: _paste.yaml
+- assertVisible: "Collecting is paused. Resume to collect."
+- tapOn: "Resume"
+- takeScreenshot: 34-shop
+- tapOn: "Open Flipkart"
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: 35-store-opened
+- launchApp
+- extendedWaitUntil:
+    visible: "Go shopping"
+    timeout: 15000

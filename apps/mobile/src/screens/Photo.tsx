@@ -48,6 +48,13 @@ export function Photo() {
         const r = await uploadPhoto(await photoDataUrl(uri), S.auth);
         set({ photoChecks: 4, photoUp: 'ok', ...(r.skin ? { tone: toneFromIta(r.skin.ita), toneFromPhoto: true } : {}) });
       } catch (err) {
+        // A wrong access code: back to sign-in to type it again (otherwise there's no way back).
+        if (err instanceof ApiError && err.code === 'bad_access_code') {
+          set({ auth: null, photoChecks: 0, photoUp: 'none' });
+          go('save');
+          set({ toast: err.message });
+          return;
+        }
         set({ photoChecks: 0, photoUp: 'failed', photoError: err instanceof ApiError ? err.message : 'We couldn\'t upload your photo. Please try again.' });
       }
     })();

@@ -1,0 +1,19 @@
+# From the welcome screen straight to Go shopping, using the skip buttons.
+appId: app.blift
+---
+- extendedWaitUntil:
+    visible: "Get started"
+    timeout: 90000
+- tapOn: "Get started"
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "Start shopping"
+    timeout: 15000
+- tapOn: "Start shopping"
+- extendedWaitUntil:
+    visible: "Select all"
+    timeout: 15000
+- tapOn: "Select all"
+- extendedWaitUntil:
+    visible: "Paste a product link"
+    timeout: 15000

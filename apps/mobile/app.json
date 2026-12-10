@@ -35,7 +35,12 @@
     "plugins": [
       "expo-font",
       "expo-web-browser",
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
       [
         "expo-share-intent",
         {
@@ -51,10 +56,19 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Choose a full-length photo so Blift can show clothes on you."
+          "photosPermission": "Choose a full-length photo so Blift can show clothes on you.",
+          "microphonePermission": false
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Choose a full-length photo so Blift can show clothes on you.",
+          "savePhotosPermission": "Save your Blift looks to your photos.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ]
     ]
   }
 }

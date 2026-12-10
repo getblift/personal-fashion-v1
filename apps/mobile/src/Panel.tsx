@@ -1,6 +1,6 @@
 // The v11 panel, full screen: top bar (logo + one action), gold progress line, body, footer.
-import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, type ReactNode } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SvgXml } from 'react-native-svg';
 import { LOGO_DARK, LOGO_LIGHT } from './brand';
@@ -22,12 +22,21 @@ export interface PanelProps {
 }
 
 export function Panel({ body, foot, right, dark, land, fill }: PanelProps) {
-  const { S, go } = useApp();
+  const { S, set, go } = useApp();
   const insets = useSafeAreaInsets();
+  // Messages go away on their own (longer ones stay a little longer), so they never sit over the
+  // main button for good.
+  useEffect(() => {
+    if (!S.toast || S.toast === 'Loading…') return;
+    const t = S.toast;
+    const timer = setTimeout(() => set((s) => (s.toast === t ? { toast: '' } : {})), Math.min(7000, 2500 + t.length * 45));
+    return () => clearTimeout(timer);
+  }, [S.toast, set]);
   const back = S.i > 0 && S.i < idx('shop') ? <Lnk onPress={() => go(S.i - 1)} style={st.pbtn} color={dark ? C.cream : undefined}>Back</Lnk> : null;
   const content = <View style={[st.body, land ? { justifyContent: 'flex-end', paddingBottom: 2, gap: 10 } : null]}>{body}</View>;
+  // iOS doesn't move the screen for the keyboard: without this it covers the access-code field.
   return (
-    <View style={[st.panel, dark && { backgroundColor: C.navy }]}>
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[st.panel, dark && { backgroundColor: C.navy }]}>
       {land}
       <View style={[st.top, { paddingTop: insets.top, height: 52 + insets.top }, !land && { borderBottomWidth: 1, borderBottomColor: dark ? '#2B4066' : C.pline }]}>
         {land ? <View /> : <SvgXml xml={dark ? LOGO_DARK : LOGO_LIGHT} height={22} width={53} accessibilityLabel="blift" />}
@@ -38,8 +47,8 @@ export function Panel({ body, foot, right, dark, land, fill }: PanelProps) {
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">{content}</ScrollView>
       )}
       {foot ? <View style={[st.foot, { paddingBottom: (land ? 26 : 20) + insets.bottom }]}>{foot}</View> : <View style={{ height: insets.bottom }} />}
-      {S.toast ? <View style={[st.toast, { bottom: 86 + insets.bottom }]} accessibilityLiveRegion="polite"><Text style={st.toastText}>{S.toast}</Text></View> : null}
-    </View>
+      {S.toast ? <View pointerEvents="none" style={[st.toast, { bottom: 86 + insets.bottom }]} accessibilityLiveRegion="polite"><Text style={st.toastText}>{S.toast}</Text></View> : null}
+    </KeyboardAvoidingView>
   );
 }
 

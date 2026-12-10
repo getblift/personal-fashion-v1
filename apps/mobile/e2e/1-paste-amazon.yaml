@@ -4,19 +4,9 @@ appId: app.blift
 ---
 - launchApp:
     clearState: true
-- extendedWaitUntil:
-    visible: "Paste a product link"
-    timeout: 90000
+- runFlow: _to-shop.yaml
 - takeScreenshot: 01-shop-empty
-- tapOn: "Paste a product link"
-# iOS asks before an app reads the clipboard.
-- extendedWaitUntil:
-    visible: "Allow Paste"
-    timeout: 15000
-- tapOn: "Allow Paste"
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: 01b-after-paste
+- runFlow: _paste.yaml
 - scrollUntilVisible:
     element: '(?i)your tray · 1'
     direction: DOWN
@@ -25,10 +15,6 @@ appId: app.blift
 - extendedWaitUntil:
     notVisible: '.*, Reading…'
     timeout: 90000
-- scroll
-- scroll
-- waitForAnimationToEnd:
-    timeout: 2000
 - runFlow:
     when:
       visible: '.*, In your look'
@@ -37,42 +23,16 @@ appId: app.blift
 - runFlow:
     when:
       visible: '.*, Add a screenshot'
-    commands:
-      - scroll
-      - scroll
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 03-store-blocked
-      - tapOn: '.*, Add a screenshot'
-      - scrollUntilVisible:
-          element: '(?i)which piece is it\?'
-          direction: UP
-          timeout: 15000
-      - tapOn:
-          text: "Top"
-          index: 0
-      - scrollUntilVisible:
-          element: "Add a screenshot"
-          direction: DOWN
-          centerElement: true
-          timeout: 15000
-      - tapOn: "Add a screenshot"
-      # iOS photo picker: wait for it, then pick the product photo (the first one).
-      - extendedWaitUntil:
-          visible: "Collections"
-          timeout: 30000
-      - waitForAnimationToEnd:
-          timeout: 3000
-      - takeScreenshot: 04-photo-picker
-      - tapOn:
-          point: "11%,25%"
-      - extendedWaitUntil:
-          visible: "Choose"
-          timeout: 30000
-      - takeScreenshot: 05-crop
-      - tapOn: "Choose"
+    file: _fix-with-screenshot.yaml
+    env:
+      CARD: '.*, Add a screenshot'
+      PIECE: Top
 - scrollUntilVisible:
-    element: 'Remove Top'
+    element: "Remove Top"
     direction: UP
     timeout: 60000
-- takeScreenshot: 06-in-top-slot
+# The message goes away by itself and never stays over the main button.
+- extendedWaitUntil:
+    notVisible: '.*(tray|Added to).*'
+    timeout: 12000
+- takeScreenshot: 04-in-top-slot

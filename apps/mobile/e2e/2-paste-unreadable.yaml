@@ -1,16 +1,7 @@
 # A Myntra link we can't read still saves; its card asks for a screenshot; delete removes it.
 appId: app.blift
 ---
-- launchApp
-- extendedWaitUntil:
-    visible: "Paste a product link"
-    timeout: 60000
-- tapOn: "Paste a product link"
-# iOS asks before an app reads the clipboard.
-- extendedWaitUntil:
-    visible: "Allow Paste"
-    timeout: 15000
-- tapOn: "Allow Paste"
+- runFlow: _paste.yaml
 - scrollUntilVisible:
     element: '(?i)your tray · 2'
     direction: DOWN
@@ -20,26 +11,20 @@ appId: app.blift
     timeout: 60000
 - scroll
 - scroll
-- waitForAnimationToEnd:
-    timeout: 2000
-- takeScreenshot: 04-needs-screenshot
+- takeScreenshot: 05-needs-screenshot
 - tapOn: 'Levis Men 511 Slim Fit Jeans, Add a screenshot'
 - scrollUntilVisible:
     element: '(?i)which piece is it\?'
     direction: UP
     timeout: 15000
-- takeScreenshot: 05-screenshot-card
+- takeScreenshot: 06-screenshot-card
 - tapOn: "Cancel"
 - scrollUntilVisible:
-    element: 'Delete Levis Men 511 Slim Fit Jeans'
+    element: "Delete Levis Men 511 Slim Fit Jeans"
     direction: DOWN
     timeout: 30000
-- scroll
-- scroll
-- waitForAnimationToEnd:
-    timeout: 2000
 - tapOn: "Delete Levis Men 511 Slim Fit Jeans"
 - extendedWaitUntil:
     visible: '(?i)your tray · 1'
     timeout: 15000
-- takeScreenshot: 06-deleted
+- takeScreenshot: 07-deleted

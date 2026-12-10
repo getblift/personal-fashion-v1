@@ -33,11 +33,10 @@ jobs:
           distribution: temurin
           java-version: 17
       - run: pnpm install --frozen-lockfile
-      - name: App settings from the preview build profile; open straight on Go shopping
+      - name: App settings from the preview build profile
         working-directory: apps/mobile
         run: |
           node -e "const e=require('./eas.json').build.preview.env; for (const [k,v] of Object.entries(e)) console.log(k+'='+v)" >> "$GITHUB_ENV"
-          echo "EXPO_PUBLIC_START_STEP=shop" >> "$GITHUB_ENV"
       - name: Use the newest Xcode on the runner
         run: |
           ls -d /Applications/Xcode*.app; X=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
@@ -86,21 +85,44 @@ jobs:
           retry() { for n in 1 2 3 4; do "$@" && return 0; echo "retry $n: $*"; sleep 20; done; return 1; }
           sleep 30
           retry xcrun simctl install "$UDID" "$APP"
-          # A product photo in the simulator's Photos, for the "add a screenshot" path.
+          # Photos: a full-length person (for the photo step), then a product photo (newest, first in the picker).
+          retry xcrun simctl addmedia "$UDID" assets/img/md.jpg
+          sleep 2
           retry xcrun simctl addmedia "$UDID" assets/img/lav.jpg
-          mkdir -p e2e-out
-          run() { maestro --device "$UDID" test "$1" --test-output-dir e2e-out --debug-output e2e-out/debug; }
           # The dev server sleeps when idle (first request ~50 s): wake it before testing.
           for n in 1 2 3 4 5 6; do curl -sf -m 90 "$EXPO_PUBLIC_API_URL/v1/version" && break; sleep 10; done; echo
           clip() {
             for n in 1 2 3 4; do printf '%s' "$1" | xcrun simctl pbcopy "$UDID" && [ "$(xcrun simctl pbpaste "$UDID")" = "$1" ] && { echo "clipboard: $1"; return 0; }; echo "clipboard retry $n"; sleep 10; done
             return 1
           }
-          clip 'Red Tape T-Shirt for Men https://www.amazon.in/dp/B0DTK4NTNM?ref=cm_sw_r_cp'
-          run e2e/1-paste-amazon.yaml
-          clip 'Check this out on Myntra https://www.myntra.com/jeans/levis/levis-men-511-slim-fit-jeans/99999991/buy?utm_source=share'
-          run e2e/2-paste-unreadable.yaml
-          run e2e/3-restart.yaml
+          fresh() { xcrun simctl terminate "$UDID" app.blift 2>/dev/null || true; xcrun simctl keychain "$UDID" reset || true; }
+          mkdir -p e2e-out
+          : > results.md
+          rc=0; skip=0
+          run() {
+            if [ "$skip" = 1 ]; then echo "| $1 | skipped (earlier step in its group failed) |" >> results.md; return; fi
+            if maestro --device "$UDID" test "e2e/$1.yaml" --test-output-dir e2e-out --debug-output "e2e-out/debug-$1"; then
+              echo "| $1 | passed |" >> results.md
+            else
+              echo "| $1 | FAILED |" >> results.md; rc=1; skip=1
+            fi
+          }
+          MYNTRA_MISSING='Check this out on Myntra https://www.myntra.com/jeans/levis/levis-men-511-slim-fit-jeans/99999991/buy?utm_source=share'
+          # Group A: one phone, one tray, in order.
+          fresh; skip=0
+          clip 'Red Tape T-Shirt for Men https://www.amazon.in/dp/B0DTK4NTNM?ref=cm_sw_r_cp' && run 1-paste-amazon
+          clip "$MYNTRA_MISSING" && run 2-paste-unreadable
+          run 3-restart
+          clip "$MYNTRA_MISSING" && run 4-model-and-save
+          # Group B: the share button from Safari, on a fresh phone ID.
+          fresh; skip=0
+          run 5-share-from-safari
+          # Group C: onboarding screens and opening a store.
+          fresh; skip=0
+          clip 'nothing to paste'
+          run 6-onboarding
+          { echo '| Flow | Result |'; echo '|---|---|'; cat results.md; } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $rc
       - name: Collect screenshots
         if: always()
         working-directory: apps/mobile

@@ -1,0 +1,36 @@
+# A clip we couldn't read: tap it, choose ${PIECE}, add the first photo in the library as its screenshot.
+appId: app.blift
+---
+- scroll
+- scroll
+- waitForAnimationToEnd:
+    timeout: 2000
+- tapOn: '${CARD}'
+- scrollUntilVisible:
+    element: '(?i)which piece is it\?'
+    direction: UP
+    timeout: 15000
+- tapOn:
+    text: "${PIECE}"
+    index: 0
+- scrollUntilVisible:
+    element: "Add a screenshot"
+    direction: DOWN
+    centerElement: true
+    timeout: 15000
+- tapOn: "Add a screenshot"
+- extendedWaitUntil:
+    visible: "Collections"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn:
+    point: "11%,25%"
+- extendedWaitUntil:
+    visible: "Choose"
+    timeout: 30000
+- tapOn: "Choose"
+- scrollUntilVisible:
+    element: "Remove ${PIECE}"
+    direction: UP
+    timeout: 60000

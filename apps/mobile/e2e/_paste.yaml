@@ -1,0 +1,8 @@
+# Paste what's on the clipboard (iOS asks first).
+appId: app.blift
+---
+- tapOn: "Paste a product link"
+- extendedWaitUntil:
+    visible: "Allow Paste"
+    timeout: 15000
+- tapOn: "Allow Paste"
