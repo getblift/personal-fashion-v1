@@ -91,6 +91,7 @@ const slotOfClip = (s: ClipSlot | null): SlotName | null => (s === 'Dress' ? 'To
 async function autoPlace(app: AppRef, c: Clip): Promise<void> {
   const slot = slotOfClip(c.slot);
   const S = app.get();
+  if (Object.values(S.slots).some((i) => i?.clipId === c.id)) return; // already placed
   const free = slot && !S.slots[slot] && !(slot === 'Bottom' && S.slots.Top?.onePiece) && !(c.slot === 'Dress' && S.slots.Bottom);
   if (free) {
     await putInSlots(app, c, slot);
@@ -132,7 +133,19 @@ export async function removeClip(app: AppRef, c: Clip): Promise<void> {
 }
 
 /** Reads a pending clip's page on the phone; if that fails, the server may have read it. */
+const filling = new Set<string>(); // clip ids being read now (a share and a refresh can both start one)
+
 async function fill(app: AppRef, c: Clip): Promise<void> {
+  if (filling.has(c.id)) return;
+  filling.add(c.id);
+  try {
+    await fillOnce(app, c);
+  } finally {
+    filling.delete(c.id);
+  }
+}
+
+async function fillOnce(app: AppRef, c: Clip): Promise<void> {
   if (c.image) { await autoPlace(app, c); return; }
   if (c.store === 'other' || c.status !== 'pending') return;
   const p = Platform.OS !== 'web' ? await resolveOnDevice(c.url).catch(() => null) : null;
