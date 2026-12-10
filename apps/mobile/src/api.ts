@@ -27,16 +27,34 @@ export async function deviceId(): Promise<string> {
   return device;
 }
 
-async function call<T>(path: string, init: { method?: string; body?: unknown; auth?: State['auth'] } = {}): Promise<T> {
+async function call<T>(path: string, init: { method?: string; body?: unknown; auth?: State['auth']; timeoutMs?: number; retry?: boolean } = {}): Promise<T> {
   // No content-type without a body: Fastify refuses an empty JSON body (DELETE).
   const headers: Record<string, string> = { 'x-device-id': await deviceId(), ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) };
   if (init.auth?.token) headers.authorization = `Bearer ${init.auth.token}`;
   if (init.auth?.code) headers['x-access-code'] = init.auth.code;
+  // Every request has a time limit: without one a stalled connection waits for days (iOS's
+  // default), and a share or paste just never finishes. Try-ons take about a minute.
+  const limit = init.timeoutMs ?? 30_000;
+  const once = async (): Promise<Response> => {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), limit);
+    try {
+      return await fetch(`${API_URL}${path}`, { method: init.method ?? 'GET', headers, signal: ctl.signal, ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}) });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, { method: init.method ?? 'GET', headers, ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}) });
+    res = await once();
   } catch {
-    throw new ApiError('No connection. Check your internet and try again.', 0);
+    // One more go on a fresh attempt, for requests that are safe to repeat.
+    try {
+      if (!init.retry) throw new Error('no retry');
+      res = await once();
+    } catch {
+      throw new ApiError('No connection. Check your internet and try again.', 0);
+    }
   }
   const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
   if (!res.ok) throw new ApiError(data.error ?? 'Something went wrong. Please try again.', res.status, data.code);
@@ -70,15 +88,17 @@ export interface Clip {
 }
 
 export const saveClip = (body: { text?: string; url?: string; image?: string; slot?: ClipSlot; title?: string; source: string }) =>
-  call<Clip>('/v1/clips', { method: 'POST', body });
-export const listClips = () => call<{ clips: Clip[]; keepsDays: number }>('/v1/clips');
+  call<Clip>('/v1/clips', { method: 'POST', body, retry: true });
+export const listClips = () => call<{ clips: Clip[]; keepsDays: number }>('/v1/clips', { retry: true });
 export const patchClip = (id: string, body: Partial<{ url: string; title: string; price: number | null; slot: ClipSlot | null; image: string; pinned: boolean; status: 'failed' }>) =>
-  call<Clip | { merged: true }>(`/v1/clips/${id}`, { method: 'PATCH', body });
-export const deleteClip = (id: string) => call<{ ok: true }>(`/v1/clips/${id}`, { method: 'DELETE' });
+  call<Clip | { merged: true }>(`/v1/clips/${id}`, { method: 'PATCH', body, retry: true });
+export const deleteClip = (id: string) => call<{ ok: true }>(`/v1/clips/${id}`, { method: 'DELETE', retry: true });
 
 /** A clip's photo as a data URL (what the try-on takes). */
 export async function clipImage(c: Clip): Promise<string> {
-  const res = await fetch(`${API_URL}${c.image}`, { headers: { 'x-device-id': await deviceId() } });
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 30_000);
+  const res = await fetch(`${API_URL}${c.image}`, { headers: { 'x-device-id': await deviceId() }, signal: ctl.signal }).finally(() => clearTimeout(timer));
   if (!res.ok) throw new ApiError('Couldn\'t load the photo.', res.status);
   const blob = await res.blob();
   return new Promise((resolve, reject) => {
@@ -110,10 +130,10 @@ const garmentsOf = (items: Item[]) => items.filter((i) => i.image).map((i) => ({
 export interface TryOnResponse { image: string; styling: string; advice: { item: number; verdict: string }[] }
 
 export const modelTryOn = (model: 'men' | 'women', items: Item[]) =>
-  call<TryOnResponse>('/v1/model-try-on', { method: 'POST', body: { model, garments: garmentsOf(items) } });
+  call<TryOnResponse>('/v1/model-try-on', { method: 'POST', body: { model, garments: garmentsOf(items) }, timeoutMs: 150_000 });
 
 export const tryOn = (items: Item[], occasion: string, note: string, auth: State['auth']) =>
-  call<TryOnResponse>('/v1/me/try-on', { method: 'POST', body: { garments: garmentsOf(items), occasion: occasion.toLowerCase(), prompt: note }, auth });
+  call<TryOnResponse>('/v1/me/try-on', { method: 'POST', body: { garments: garmentsOf(items), occasion: occasion.toLowerCase(), prompt: note }, auth, timeoutMs: 150_000 });
 
 /** Photos go up as JPEG, at most 1600 px on the long side (the API takes up to 2 MB). */
 export async function photoDataUrl(uri: string): Promise<string> {
@@ -122,7 +142,7 @@ export async function photoDataUrl(uri: string): Promise<string> {
 }
 
 export const uploadPhoto = (photo: string, auth: State['auth']) =>
-  call<{ ok: true; skin?: { ita: number; depth: string } }>('/v1/me/photo', { method: 'PUT', body: { photo }, auth });
+  call<{ ok: true; skin?: { ita: number; depth: string } }>('/v1/me/photo', { method: 'PUT', body: { photo }, auth, timeoutMs: 60_000 });
 
 const snake = (v: string) => v.toLowerCase().replace(/ /g, '_');
 

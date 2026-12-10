@@ -34,27 +34,13 @@ appId: com.apple.mobilesafari
     visible: "Copy"
     timeout: 15000
 - takeScreenshot: 22-share-sheet
-- runFlow:
-    when:
-      notVisible: "Blift"
-    commands:
-      - tapOn: "More"
-      - waitForAnimationToEnd:
-          timeout: 3000
-      - takeScreenshot: 23-share-more
-# The row loads its icons after the sheet opens; tap Blift once it has settled.
+# The sheet is drawn by another process; tapping the "Blift" text closes it without choosing.
+# Tap Blift's icon (third in the apps row on this simulator) once the row has settled.
+- assertVisible: "Blift"
 - waitForAnimationToEnd:
     timeout: 5000
-- tapOn: "Blift"
-- waitForAnimationToEnd:
-    timeout: 3000
-- runFlow:
-    when:
-      visible: "Copy"
-    commands:
-      - takeScreenshot: 23-sheet-still-open
-      - tapOn:
-          point: "61%,75%"
+- tapOn:
+    point: "61%,75%"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: 24-after-share
