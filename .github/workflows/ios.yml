@@ -122,6 +122,8 @@ jobs:
           clip 'nothing to paste'
           run 6-onboarding
           { echo '| Flow | Result |'; echo '|---|---|'; cat results.md; } | tee -a "$GITHUB_STEP_SUMMARY"
+          # Taps that had to be repeated (a first tap that did nothing): listed so they can be tracked.
+          retries=$(ls *-retry.png 2>/dev/null | tr '\n' ' '); echo "Repeated taps: ${retries:-none}" | tee -a "$GITHUB_STEP_SUMMARY"
           exit $rc
       - name: Collect screenshots
         if: always()

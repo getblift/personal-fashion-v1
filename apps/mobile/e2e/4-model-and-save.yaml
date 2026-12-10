@@ -19,7 +19,20 @@ appId: app.blift
     visible: "See it on a model"
     timeout: 15000
 - takeScreenshot: 09-two-pieces
+- waitForAnimationToEnd:
+    timeout: 3000
 - tapOn: "See it on a model"
+# Watching: twice a first tap on a bottom button right after scrolling did nothing.
+- extendedWaitUntil:
+    notVisible: "See it on a model"
+    timeout: 10000
+    optional: true
+- runFlow:
+    when:
+      visible: "See it on a model"
+    commands:
+      - takeScreenshot: model-tap-retry
+      - tapOn: "See it on a model"
 # The waiting screen (skipped in a blink when the server already has this look cached).
 - runFlow:
     when:
