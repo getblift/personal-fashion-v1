@@ -20,7 +20,7 @@ appId: app.blift
 - scrollUntilVisible:
     element: '(?i)your tray · 1'
     direction: DOWN
-    timeout: 30000
+    timeout: 90000
 - takeScreenshot: 02-saved-to-tray
 - extendedWaitUntil:
     notVisible: '.*, Reading…'

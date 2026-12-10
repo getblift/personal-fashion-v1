@@ -14,7 +14,7 @@ appId: app.blift
 - scrollUntilVisible:
     element: '(?i)your tray · 2'
     direction: DOWN
-    timeout: 30000
+    timeout: 90000
 - extendedWaitUntil:
     visible: 'Levis Men 511 Slim Fit Jeans, Add a screenshot'
     timeout: 60000

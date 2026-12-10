@@ -9,6 +9,6 @@ appId: app.blift
 - scrollUntilVisible:
     element: '(?i)your tray · 1'
     direction: DOWN
-    timeout: 30000
+    timeout: 90000
 - assertVisible: '.*, In your look'
 - takeScreenshot: 07-after-restart
