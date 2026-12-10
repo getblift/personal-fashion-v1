@@ -54,17 +54,21 @@ function TrayCard({ c }: { c: Clip }) {
   const [photo, setPhoto] = useState<string | null>(null);
   useEffect(() => { let on = true; void trayPhoto(c).then((p) => { if (on) setPhoto(p); }); return () => { on = false; }; }, [c]);
   const note = c.pinned ? 'In your look' : c.status === 'failed' ? 'Add a screenshot' : c.status === 'pending' ? 'Reading…' : STORE_NAME[c.store];
+  // The × sits beside the card, not inside it: iOS hides buttons nested in a button from
+  // VoiceOver (and from tests), so a nested × couldn't be reached.
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${clipName(c)}, ${note}`} accessibilityHint="Uses this piece" style={[st.card, c.pinned && { borderColor: C.gold }]}
-      onPress={() => void pickClip({ get, set }, c).catch((e: Error) => set({ toast: e.message }))}>
-      <View style={st.cardImg}>{photo ? <Image source={{ uri: photo }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /> : null}</View>
-      <Text style={st.cardName} numberOfLines={2}>{clipName(c)}</Text>
-      <Text style={[st.cardNote, c.status === 'failed' && { color: C.ink }]} numberOfLines={1}>{note}</Text>
+    <View>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${clipName(c)}, ${note}`} accessibilityHint="Uses this piece" style={[st.card, c.pinned && { borderColor: C.gold }]}
+        onPress={() => void pickClip({ get, set }, c).catch((e: Error) => set({ toast: e.message }))}>
+        <View style={st.cardImg}>{photo ? <Image source={{ uri: photo }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /> : null}</View>
+        <Text style={st.cardName} numberOfLines={2}>{clipName(c)}</Text>
+        <Text style={[st.cardNote, c.status === 'failed' && { color: C.ink }]} numberOfLines={1}>{note}</Text>
+      </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${clipName(c)}`} style={st.x} hitSlop={6}
         onPress={() => void removeClip({ get, set }, c).catch((e: Error) => set({ toast: e.message }))}>
         <Text style={st.xText}>×</Text>
       </Pressable>
-    </Pressable>
+    </View>
   );
 }
 
