@@ -51,9 +51,12 @@ appId: app.blift
       - tapOn:
           text: "Top"
           index: 0
-      - tapOn:
-          text: "Add a screenshot"
-          index: 0
+      - scrollUntilVisible:
+          element: "Add a screenshot"
+          direction: DOWN
+          centerElement: true
+          timeout: 15000
+      - tapOn: "Add a screenshot"
       # iOS photo picker: wait for it, then pick the product photo (the first one).
       - extendedWaitUntil:
           visible: "Collections"
