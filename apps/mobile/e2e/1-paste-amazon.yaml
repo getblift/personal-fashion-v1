@@ -17,8 +17,9 @@ appId: app.blift
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 01b-after-paste
-- extendedWaitUntil:
-    visible: '(?i)your tray · 1'
+- scrollUntilVisible:
+    element: '(?i)your tray · 1'
+    direction: DOWN
     timeout: 30000
 - takeScreenshot: 02-saved-to-tray
 - extendedWaitUntil:
@@ -26,7 +27,7 @@ appId: app.blift
     timeout: 90000
 - runFlow:
     when:
-      visible: "Remove Top"
+      visible: '.*, In your look'
     commands:
       - takeScreenshot: 03-read-and-placed
 - runFlow:
@@ -35,9 +36,10 @@ appId: app.blift
     commands:
       - takeScreenshot: 03-store-blocked
       - tapOn: '.*, Add a screenshot'
-      - extendedWaitUntil:
-          visible: '(?i)which piece is it\?'
-          timeout: 10000
+      - scrollUntilVisible:
+          element: '(?i)which piece is it\?'
+          direction: UP
+          timeout: 15000
       - tapOn:
           text: "Top"
           index: 0
@@ -57,7 +59,8 @@ appId: app.blift
             visible: "Choose"
           commands:
             - tapOn: "Choose"
-- extendedWaitUntil:
-    visible: "Remove Top"
+- scrollUntilVisible:
+    element: 'Remove Top'
+    direction: UP
     timeout: 60000
 - takeScreenshot: 06-in-top-slot

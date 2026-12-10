@@ -11,19 +11,25 @@ appId: app.blift
     visible: "Allow Paste"
     timeout: 15000
 - tapOn: "Allow Paste"
-- extendedWaitUntil:
-    visible: '(?i)your tray · 2'
-    timeout: 30000
 - scrollUntilVisible:
-    element: 'Levis Men 511 Slim Fit Jeans, Add a screenshot'
+    element: '(?i)your tray · 2'
+    direction: DOWN
+    timeout: 30000
+- extendedWaitUntil:
+    visible: 'Levis Men 511 Slim Fit Jeans, Add a screenshot'
     timeout: 60000
 - takeScreenshot: 04-needs-screenshot
 - tapOn: 'Levis Men 511 Slim Fit Jeans, Add a screenshot'
-- extendedWaitUntil:
-    visible: '(?i)which piece is it\?'
-    timeout: 10000
+- scrollUntilVisible:
+    element: '(?i)which piece is it\?'
+    direction: UP
+    timeout: 15000
 - takeScreenshot: 05-screenshot-card
 - tapOn: "Cancel"
+- scrollUntilVisible:
+    element: 'Delete Levis Men 511 Slim Fit Jeans'
+    direction: DOWN
+    timeout: 30000
 - tapOn: "Delete Levis Men 511 Slim Fit Jeans"
 - extendedWaitUntil:
     visible: '(?i)your tray · 1'
