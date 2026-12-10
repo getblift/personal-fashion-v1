@@ -20,10 +20,12 @@ appId: app.blift
     timeout: 15000
 - takeScreenshot: 09-two-pieces
 - tapOn: "See it on a model"
-- extendedWaitUntil:
-    visible: "Dressing a model"
-    timeout: 15000
-- takeScreenshot: 10-dressing-model
+# The waiting screen (skipped in a blink when the server already has this look cached).
+- runFlow:
+    when:
+      visible: "Dressing a model"
+    commands:
+      - takeScreenshot: 10-dressing-model
 - extendedWaitUntil:
     visible: "Save and try it on me"
     timeout: 180000
