@@ -16,20 +16,20 @@ appId: com.apple.mobilesafari
     commands:
       - tapOn: "Not Now"
 - takeScreenshot: 20-safari
+# iOS 26 Safari: a one-time tip covers the toolbar; Share is in the "…" menu (bottom right).
 - runFlow:
     when:
-      visible: "Share"
+      visible: "Close"
     commands:
-      - tapOn: "Share"
-- runFlow:
-    when:
-      notVisible: "Copy"
-    commands:
-      - tapOn: '(More|Page Menu|Show Page Menu|.*Menu.*)'
-      - waitForAnimationToEnd:
-          timeout: 3000
-      - takeScreenshot: 21-safari-menu
-      - tapOn: "Share"
+      - tapOn: "Close"
+- waitForAnimationToEnd:
+    timeout: 2000
+- tapOn:
+    point: "85%,93%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 21-safari-menu
+- tapOn: "Share"
 - extendedWaitUntil:
     visible: "Copy"
     timeout: 15000

@@ -43,7 +43,9 @@ appId: app.blift
 - waitForAnimationToEnd:
     timeout: 8000
 - takeScreenshot: 35-store-opened
-- launchApp
+# Back to Blift (not restarted): still on Go shopping.
+- launchApp:
+    stopApp: false
 - extendedWaitUntil:
     visible: "Go shopping"
     timeout: 15000

@@ -33,6 +33,7 @@ appId: app.blift
     timeout: 60000
 # The message goes away by itself and never stays over the main button.
 - extendedWaitUntil:
-    notVisible: '.*(tray|Added to).*'
+    notVisible: "Amazon didn't let us read this one. Tap it in your tray to add a screenshot."
     timeout: 12000
+- assertNotVisible: 'Added to Top: .*'
 - takeScreenshot: 04-in-top-slot
