@@ -60,7 +60,7 @@ export function readProductPage(html: string): { title: string; image: string; p
   if (!title || !image) return null;
   const raw = meta(html, 'product:price:amount') ?? meta(html, 'og:price:amount');
   const n = raw ? Number(raw.replace(/[, ]/g, '')) : NaN;
-  return { title: title.replace(/\s*[:|-]\s*(Amazon\.in|Flipkart\.com|AJIO|Myntra).*$/i, '').slice(0, 300), image, price: Number.isFinite(n) ? n : null };
+  return { title: title.replace(/\s*[:|-]\s*(Amazon\.in|Flipkart\.com|AJIO|Myntra).*$/i, '').replace(/^Buy\s+/i, '').replace(/(\s+-)+\s+Apparel for \w+$/i, '').slice(0, 300), image, price: Number.isFinite(n) ? n : null };
 }
 
 /**

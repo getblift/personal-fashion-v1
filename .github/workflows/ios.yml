@@ -98,7 +98,7 @@ jobs:
           }
           clip 'Red Tape T-Shirt for Men https://www.amazon.in/dp/B0DTK4NTNM?ref=cm_sw_r_cp'
           run e2e/1-paste-amazon.yaml
-          clip 'Check this out on Myntra https://www.myntra.com/jeans/levis/levis-men-511-slim-fit-jeans/12345678/buy?utm_source=share'
+          clip 'Check this out on Myntra https://www.myntra.com/jeans/levis/levis-men-511-slim-fit-jeans/99999991/buy?utm_source=share'
           run e2e/2-paste-unreadable.yaml
           run e2e/3-restart.yaml
       - name: Collect screenshots
