@@ -1,7 +1,17 @@
-# Paste what's on the clipboard (iOS asks first).
+# Paste what's on the clipboard (iOS asks first). If iOS's prompt doesn't come, tap once more.
 appId: app.blift
 ---
 - tapOn: "Paste a product link"
+- extendedWaitUntil:
+    visible: "Allow Paste"
+    timeout: 8000
+  optional: true
+- runFlow:
+    when:
+      notVisible: "Allow Paste"
+    commands:
+      - takeScreenshot: paste-retry
+      - tapOn: "Paste a product link"
 - extendedWaitUntil:
     visible: "Allow Paste"
     timeout: 15000
