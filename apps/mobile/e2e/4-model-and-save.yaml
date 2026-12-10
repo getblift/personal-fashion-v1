@@ -79,12 +79,9 @@ appId: app.blift
     commands:
       - tapOn:
           point: "90%,16%"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: 16-photo-chosen
 # A wrong code is refused when the photo uploads: back to sign-in, with a clear message.
 - extendedWaitUntil:
     visible: "That access code isn't right. Check it and try again."
     timeout: 60000
+- takeScreenshot: 16-wrong-code-back-to-save
 - assertVisible: "Continue with Google"
-- takeScreenshot: 17-wrong-code-back-to-save
