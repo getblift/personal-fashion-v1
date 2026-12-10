@@ -18,6 +18,10 @@ appId: app.blift
 - extendedWaitUntil:
     visible: 'Levis Men 511 Slim Fit Jeans, Add a screenshot'
     timeout: 60000
+- scroll
+- scroll
+- waitForAnimationToEnd:
+    timeout: 2000
 - takeScreenshot: 04-needs-screenshot
 - tapOn: 'Levis Men 511 Slim Fit Jeans, Add a screenshot'
 - scrollUntilVisible:
@@ -30,6 +34,10 @@ appId: app.blift
     element: 'Delete Levis Men 511 Slim Fit Jeans'
     direction: DOWN
     timeout: 30000
+- scroll
+- scroll
+- waitForAnimationToEnd:
+    timeout: 2000
 - tapOn: "Delete Levis Men 511 Slim Fit Jeans"
 - extendedWaitUntil:
     visible: '(?i)your tray · 1'

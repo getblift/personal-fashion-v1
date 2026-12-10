@@ -25,6 +25,10 @@ appId: app.blift
 - extendedWaitUntil:
     notVisible: '.*, Reading…'
     timeout: 90000
+- scroll
+- scroll
+- waitForAnimationToEnd:
+    timeout: 2000
 - runFlow:
     when:
       visible: '.*, In your look'
@@ -34,6 +38,10 @@ appId: app.blift
     when:
       visible: '.*, Add a screenshot'
     commands:
+      - scroll
+      - scroll
+      - waitForAnimationToEnd:
+          timeout: 2000
       - takeScreenshot: 03-store-blocked
       - tapOn: '.*, Add a screenshot'
       - scrollUntilVisible:
