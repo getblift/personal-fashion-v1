@@ -36,8 +36,11 @@ appId: com.apple.mobilesafari
     visible:
       id: "ShareSheet.RemoteContainerView"
     timeout: 15000
-- waitForAnimationToEnd:
-    timeout: 5000
+# Icons load slowly on the build Mac: wait ~15 s.
+- extendedWaitUntil:   # a plain wait
+    visible: "this text never appears"
+    timeout: 15000
+    optional: true
 - takeScreenshot: 22-share-sheet
 - tapOn:
     point: "61%,75%"

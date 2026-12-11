@@ -69,11 +69,13 @@ appId: app.blift
 - takeScreenshot: 15-photo-step
 - tapOn: "Choose photo"
 # iOS 26 photo picker (multi-select): pick the full-length photo (second), then the ✓ button.
-- extendedWaitUntil:
-    visible: '(?i)select up to 4 photos\.?'
-    timeout: 30000
+# The picker is drawn by another process and isn't always readable: give it time, then tap.
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
+- extendedWaitUntil:   # a plain wait
+    visible: "this text never appears"
+    timeout: 8000
+    optional: true
 - tapOn:
     point: "50%,26%"
 - runFlow:
