@@ -78,22 +78,9 @@ appId: app.blift
     optional: true
 - tapOn:
     point: "50%,26%"
-- runFlow:
-    when:
-      visible: "Done"
-    commands:
-      - tapOn: "Done"
-- runFlow:
-    when:
-      visible: "Add"
-    commands:
-      - tapOn: "Add"
-- runFlow:
-    when:
-      visible: '(?i)select up to 4 photos\.?'
-    commands:
-      - tapOn:
-          point: "90%,16%"
+# Confirm with the picker's ✓ (top right).
+- tapOn:
+    point: "90%,16%"
 # A wrong code is refused when the photo uploads: back to sign-in, with a clear message.
 - extendedWaitUntil:
     visible: "That access code isn't right. Check it and try again."
